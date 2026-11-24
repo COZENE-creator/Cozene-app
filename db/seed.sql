@@ -175,7 +175,8 @@ UPDATE benefits b
        translations = '{"en": {"title": "One free glass of wine", "description": "Welcome gift on your first visit. Show this screen to staff."}}'::jsonb
   FROM stores s
  WHERE s.slug = 'cozene-base' AND b.store_id = s.id AND b.key = 'first_visit_glass'
-   AND b.translations = '{}'::jsonb;
+   AND b.translations = '{}'::jsonb
+   AND b.title IN ('One free glass of wine', 'グラスワイン1杯サービス'); -- keep the owner's own wording (Store → 初回来店特典)
 
 -- Seats: 11 counter seats and 4 tables (admin → Table QR). Only fills an
 -- unset layout, so the owner's own changes are kept.

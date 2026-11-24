@@ -34,8 +34,8 @@ const FIELDS: { key: keyof StoreProfile; label: Text; placeholder?: Text; multil
       en: "1st visit: a glass of wine\n3rd visit: a glass of our special wine",
     },
     hint: {
-      ja: "自由に入力できます。ミニアプリのホームと会員証に、入力したとおりに表示されます。",
-      en: "Free text. Shown as written on the Mini App home page and member card.",
+      ja: "自由に入力できます。ミニアプリの会員証に、入力したとおりに表示されます。空欄にすると表示されません。",
+      en: "Free text. Shown as written on the Mini App member card. Leave empty to hide it.",
     },
   },
   {

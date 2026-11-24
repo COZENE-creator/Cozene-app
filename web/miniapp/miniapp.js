@@ -1,11 +1,12 @@
 // Cozene LINE Mini App — one app for every partner store.
 //
 // Opened from https://miniapp.line.me/<LIFF_ID>?store=<slug>[&table=<no>]
-//   * Home + Menu:  public, no login.
+//   * Home:         scan the seat QR → check-in (login when scanning).
+//   * Menu:         public, no login; store info at the bottom.
 //   * Member card:  login → consent → visit count + benefits.
 //   * 予約 tab:     login → consent → reservation request; staff confirm in
 //                   Mother and the guest gets a LINE message.
-//   * ?table=7:     login → consent → party size → check-in → free-glass pass
+//   * ?table=7:     login → consent → party size → check-in → first-visit reward pass
 //                   on a first visit.
 //   * Language:     Japanese by default, English via the switch in the tab bar
 //                   (remembered on this phone). Store and menu text come from the
@@ -41,7 +42,7 @@
   const LANGS = ["ja", "en"]; // first = default
   const STRINGS = {
     ja: {
-      tab_home: "ホーム", tab_menu: "メニュー", tab_reserve: "予約", tab_checkin: "チェックイン", tab_member: "会員証", lang_switch: "EN",
+      tab_home: "ホーム", tab_menu: "メニュー", tab_reserve: "予約", tab_member: "会員証", lang_switch: "EN",
       today_picks: "本日のおすすめ",
       reserve_title: "ご予約",
       reserve_lead: "カレンダーから日付を選び、ご希望の時間と人数をお送りください。お店からLINEでご連絡します。",
@@ -90,7 +91,6 @@
       first_visit_hint: "お席のQRコードを読み取ると、初回のご来店が記録されます。",
       checked_in_at: "{0} チェックイン", table_n: "テーブル {0}", counter_n: "カウンター {0}", party_n: (n) => n + "名",
       benefits: "特典", privacy: "プライバシー",
-      rewards_title: "会員特典", join_member: "会員になる",
       add_friend: "LINE友だち追加",
       friend_lead: "友だち追加すると、予約の確定や特典のお知らせがLINEで届きます。",
       no_benefits: "現在ご利用いただける特典はありません。",
@@ -116,7 +116,6 @@
       checkin_title: "チェックイン — {0}",
       party_question: "何名様でご来店ですか？",
       check_in: "チェックイン", cancel: "キャンセル",
-      checkin_cta: "{0} でチェックイン",
       scan_title: "お席のQRコードを読み取る",
       scan_lead: "カウンター・テーブルに置いてあるQRコードを読み取って、チェックインしてください。",
       scan_qr: "QRコードを読み取る",
@@ -147,7 +146,7 @@
       could_not_load_store: "店舗情報を読み込めませんでした: {0}",
     },
     en: {
-      tab_home: "Home", tab_menu: "Menu", tab_reserve: "Book", tab_checkin: "Check in", tab_member: "Member", lang_switch: "日本語",
+      tab_home: "Home", tab_menu: "Menu", tab_reserve: "Book", tab_member: "Member", lang_switch: "日本語",
       today_picks: "Today's picks",
       reserve_title: "Reservation",
       reserve_lead: "Pick a date on the calendar and send us your preferred time and party size. The restaurant will reply on LINE.",
@@ -196,7 +195,6 @@
       first_visit_hint: "Scan the QR at your seat to record your first visit.",
       checked_in_at: "Checked in at {0}", table_n: "Table {0}", counter_n: "Counter {0}", party_n: (n) => n + (n === 1 ? " guest" : " guests"),
       benefits: "Benefits", privacy: "Privacy",
-      rewards_title: "Member rewards", join_member: "Become a member",
       add_friend: "Add us on LINE",
       friend_lead: "Add us as a friend to get booking confirmations and reward news on LINE.",
       no_benefits: "No benefits right now.",
@@ -222,7 +220,6 @@
       checkin_title: "Check in — {0}",
       party_question: "How many people are in your party?",
       check_in: "Check in", cancel: "Cancel",
-      checkin_cta: "Check in at {0}",
       scan_title: "Scan the QR at your seat",
       scan_lead: "Scan the QR code on your counter seat or table to check in.",
       scan_qr: "Scan QR code",
@@ -236,7 +233,7 @@
       could_not_checkin: "Could not check in: {0}",
       checked_in: "Checked in. Welcome back!",
       checkin_updated: "You've already checked in today. Seat and party size updated.",
-      welcome_gift: "Welcome gift", enjoy: "Enjoy your glass!", confirmed_at: "Confirmed at {0}",
+      welcome_gift: "Welcome gift", enjoy: "Enjoy!", confirmed_at: "Confirmed at {0}",
       staff_pin: "Staff PIN",
       pass_hint: "Show this screen to staff. The clock proves it is live.",
       staff_confirm: "Staff: confirm", close: "Close",
@@ -293,9 +290,8 @@
       renderStore(state.store);
       renderMenu(state.menu);
     }
-    if (state.table) $("tableCta").textContent = t("checkin_cta", seatLabel(state.table));
     $("ciTitle").textContent = t("checkin_title", seatLabel(state.table));
-    if (currentTab() === "checkin") openCheckinTab();
+    if (currentTab() === "home") openCheckinTab();
     if (passBenefit) $("passTitle").textContent = loc(passBenefit, "title");
     if (state.me && !$("memberBody").hidden) renderMember(state.me);
     if (!$("reserveBody").hidden) {
@@ -406,10 +402,11 @@
 
   // ─── routing (hash tabs) ──────────────────────────────────────────────────
 
-  const TABS = ["home", "menu", "reserve", "checkin", "member"];
+  const TABS = ["home", "menu", "reserve", "member"];
 
   function currentTab() {
     const t = location.hash.replace("#", "");
+    // #checkin: links from before check-in moved onto Home.
     return TABS.includes(t) ? t : "home";
   }
 
@@ -420,7 +417,7 @@
     window.scrollTo(0, 0);
     if (tab === "member") openMember();
     if (tab === "reserve") openReserve();
-    if (tab === "checkin") openCheckinTab();
+    if (tab === "home") openCheckinTab();
   }
 
   // ─── public: store + menu ─────────────────────────────────────────────────
@@ -435,7 +432,6 @@
     }
     $("storeName").textContent = s.name;
     $("storeTagline").textContent = loc(s, "tagline") || "";
-    $("storeConcept").textContent = loc(s, "concept") || "";
     if (s.hero_image_url) $("hero").style.backgroundImage = "url(" + JSON.stringify(s.hero_image_url) + ")";
 
     const info = $("storeInfo");
@@ -453,17 +449,7 @@
 
     const rewards = loc(s, "rewards_text") || "";
     document.querySelectorAll(".js-rewards-text").forEach((n) => (n.textContent = rewards));
-    $("homeRewards").hidden = !rewards;
     $("memberRewards").hidden = !rewards;
-    document.querySelectorAll("#view-home .js-friend").forEach((n) => (n.hidden = !s.line_friend_url));
-
-    const photos = $("storePhotos");
-    photos.innerHTML = "";
-    (s.photos || []).forEach((src) => {
-      const img = el("img", { src, alt: "", loading: "lazy" });
-      img.addEventListener("error", () => img.remove());
-      photos.append(img);
-    });
   }
 
   function renderPicks() {
@@ -528,7 +514,6 @@
     else window.open(url, "_blank", "noopener");
   }
   document.querySelectorAll(".js-friend").forEach((b) => b.addEventListener("click", addFriend));
-  $("homeJoin").addEventListener("click", () => (location.hash = "member"));
 
   // ─── consent ──────────────────────────────────────────────────────────────
 
@@ -894,14 +879,13 @@
       url.searchParams.delete("table");
       history.replaceState(null, "", url);
       state.table = "";
-      $("tableCta").hidden = true;
 
       state.me = Object.assign({}, state.me, { member: res.member, benefits: res.benefits });
       const welcome = res.benefits.find((b) => b.status === "available");
       if (welcome) openPass(welcome);
       else toast(t(res.is_new ? "checked_in" : "checkin_updated"));
       if (currentTab() === "member") renderMember(state.me);
-      if (currentTab() === "checkin") openCheckinTab();
+      if (currentTab() === "home") openCheckinTab();
     } catch (err) {
       const hours = state.checkin && err.code === "outside_hours"
         ? " (" + state.checkin.open + "–" + state.checkin.close + ")"
@@ -912,7 +896,7 @@
     }
   });
 
-  // ─── check-in tab: scan the seat QR inside the app ─────────────────────────
+  // ─── check-in on Home: scan the seat QR inside the app ─────────────────────────
 
   function openCheckinTab() {
     const c = state.checkin;
@@ -975,7 +959,7 @@
       const url = new URL(location.href);
       url.searchParams.set("store", seat.store);
       url.searchParams.set("table", seat.table);
-      url.hash = "checkin";
+      url.hash = "home";
       location.href = url.toString();
       return;
     }
@@ -1112,12 +1096,6 @@
     $("tabs").hidden = false;
     $("langBtn").hidden = false;
 
-    if (state.table) {
-      $("tableCta").textContent = t("checkin_cta", seatLabel(state.table));
-      $("tableCta").hidden = false;
-      $("tableCta").onclick = startCheckin;
-    }
-
     try {
       const tab = sessionStorage.getItem("cz_tab");
       sessionStorage.removeItem("cz_tab");
@@ -1136,7 +1114,7 @@
     );
     showTab();
     // Arriving from a table QR: go straight into check-in.
-    if (state.table && (currentTab() === "home" || currentTab() === "checkin")) startCheckin();
+    if (state.table && currentTab() === "home") startCheckin();
   }
 
   main();

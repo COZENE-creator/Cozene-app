@@ -76,18 +76,18 @@ One Mini App serves every store. The QR on each table opens
 
 | Guest sees | Login? | Backed by |
 |---|---|---|
-| Store intro (concept, photos, hours, access) | no | `GET /api/app/store` ← Mother **Store** page |
+| Home: store name + "scan your seat QR" (in-app scanner → check-in); hours, access, address, phone below the menu | no (login when checking in) | `GET /api/app/store` ← Mother **Store** page |
 | Menu (wine by the glass, food, desserts) | no | `GET /api/app/store` ← Mother **Menu** page |
 | Consent: store data use (required) + partner sharing (optional) | yes | `POST /api/app/consent` → `consents` |
 | Check-in: table (from QR), party size, timestamp | yes | `POST /api/app/checkin` → `visits` |
-| First-visit free glass, staff confirm with PIN, once per guest | yes | `POST /api/app/redeem` → `benefit_redemptions` |
+| First-visit reward (wording editable or switched off in **Store → 初回来店特典**), staff confirm with PIN, once per guest | yes | `POST /api/app/redeem` → `benefit_redemptions` |
 | Member card: visit count | yes | `POST /api/app/me` |
 | 本日のおすすめ (top of the Menu tab): today-only or until removed | no | `GET /api/app/store` ← Mother **本日のおすすめ** |
 | 予約 tab: ○/△/× availability calendar (staff set it in Mother **予約**); request (date, time, party, name, phone, note) | yes | `POST /api/app/reservations` |
 | New requests → LINE message to the staff accounts chosen in **予約 → 予約の受付設定**, with a reply link (`/r/<id>?u=&t=`, no login) to confirm / suggest another time / decline from a phone. The guest gets each reply on LINE and can book a suggested time in one tap. Every step → `reservation_events`, shown on **予約** and the customer page | yes | `/api/reservations/reply`, `/api/admin/reservations` |
 | Check-in: only during opening hours (**店舗情報 → チェックインの受付時間**), once per guest per business day (days change at 05:00); a re-scan the same day updates table/party | yes | `POST /api/app/checkin` (error `outside_hours`) |
-| Member rewards (free text, e.g. "1st visit: a glass of wine, 3rd visit: special glass") on home + member card | no | `GET /api/app/store` ← Mother **Store** → 会員特典 |
-| LINE 友だち追加 button on home, check-in sheet and member card (hidden there once the guest is a friend) | no | Mother **Store** → LINE友だち追加リンク |
+| Member rewards (free text, e.g. "1st visit: a glass of wine, 3rd visit: special glass") on the member card; empty = hidden | no | `GET /api/app/store` ← Mother **Store** → 会員特典 |
+| LINE 友だち追加 button on the check-in sheet and member card (hidden there once the guest is a friend) | no | Mother **Store** → LINE友だち追加リンク |
 | Privacy policy (`../privacy.html`) | no | `GET /privacy` — linked from the consent sheet and member page |
 
 **Identity.** The client sends `liff.getIDToken()`, never a bare userId; the server verifies it
@@ -114,12 +114,12 @@ before running more than one instance). Push campaigns skip guests who declined 
 **LINE setup (one-time).**
 1. In the Cozene provider (the one that owns the Messaging API channel), create a **LINE MINI
    App** channel. Endpoint URL = `<pages-url>/miniapp/`. Scopes: `openid`, `profile`. Turn on
-   **Scan QR** (Web app settings) so the チェックイン tab can open the camera (`liff.scanCodeV2`).
+   **Scan QR** (Web app settings) so the Home tab can open the camera (`liff.scanCodeV2`).
 2. Put its channel id in `LINE_LOGIN_CHANNEL_IDS` and its LIFF id in `MINIAPP_LIFF_ID` (here) and
    in the `MINIAPP_LIFF_ID` repo variable (GitHub Pages build).
 3. Mother → **Store**: fill the profile, set the **staff PIN**. → **Menu**: replace the
    placeholder items. → **Seat QR**: enter the counter seats and tables, save, print one QR per
-   seat. Guests scan it with the LINE camera or from the Mini App's チェックイン tab.
+   seat. Guests scan it with the LINE camera or from the Mini App's Home tab.
 4. Unverified Mini Apps can be used by guests right away; apply for LINE verification when ready
    (review takes weeks — start early).
 

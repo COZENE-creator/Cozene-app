@@ -153,3 +153,40 @@ export function listRedemptions(storeId: string, limit = 50): Promise<Redemption
     [storeId, limit]
   );
 }
+
+// ─── first-visit reward ────────────────────────────────────────────────────
+
+export type FirstVisitBenefit = {
+  title: string;
+  description: string | null;
+  translations: Translations;
+  is_active: boolean;
+};
+
+/** The first-visit reward guests see on the member card (seeded as the free glass). */
+export function getFirstVisitBenefit(storeId: string): Promise<FirstVisitBenefit | null> {
+  return queryOne<FirstVisitBenefit>(
+    `SELECT title, description, translations, is_active FROM benefits
+      WHERE store_id = $1 AND rule = 'first_visit'
+      ORDER BY created_at LIMIT 1`,
+    [storeId]
+  );
+}
+
+/** Rewrite or switch off the first-visit reward. Creates it if the store has none. */
+export async function saveFirstVisitBenefit(storeId: string, b: FirstVisitBenefit): Promise<void> {
+  const params = [storeId, b.title, b.description, JSON.stringify(b.translations), b.is_active];
+  const updated = await query<{ id: string }>(
+    `UPDATE benefits SET title = $2, description = $3, translations = $4::jsonb, is_active = $5
+      WHERE id = (SELECT id FROM benefits WHERE store_id = $1 AND rule = 'first_visit' ORDER BY created_at LIMIT 1)
+      RETURNING id`,
+    params
+  );
+  if (updated.length) return;
+  await query(
+    `INSERT INTO benefits (store_id, key, title, description, translations, is_active, rule)
+       VALUES ($1, 'first_visit', $2, $3, $4::jsonb, $5, 'first_visit')
+     ON CONFLICT (store_id, key) DO NOTHING`,
+    params
+  );
+}

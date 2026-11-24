@@ -26,8 +26,8 @@ export default function PinForm({ pinSet }: { pinSet: boolean }) {
     <div style={{ maxWidth: 420 }}>
       <p className="muted" style={{ marginBottom: 14 }}>
         {tr(
-          "グラスワイン1杯サービスを確認するとき、スタッフがお客様のスマートフォンでこのPINを入力します。入力ミスはお客様1人につき15分間で5回までです。",
-          "Staff type this PIN on the guest's phone to confirm the free glass. Wrong guesses are limited to 5 per guest per 15 minutes."
+          "初回来店特典を確認するとき、スタッフがお客様のスマートフォンでこのPINを入力します。入力ミスはお客様1人につき15分間で5回までです。",
+          "Staff type this PIN on the guest's phone to confirm the first-visit reward. Wrong guesses are limited to 5 per guest per 15 minutes."
         )}{" "}
         <span className={`badge ${isSet ? "ok" : "warn"}`}>{isSet ? tr("設定済み", "Set") : tr("未設定 — 特典を利用できません", "Not set — benefits can't be redeemed")}</span>
       </p>
