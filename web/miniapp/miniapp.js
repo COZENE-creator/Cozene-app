@@ -114,7 +114,7 @@
       policy_version: "ポリシー版",
       consent_agree: "同意して続ける", not_now: "今はしない",
       checkin_title: "チェックイン — {0}",
-      party_question: "何名様でご来店ですか？",
+      party_question: "何名様でご来店ですか？（任意）",
       check_in: "チェックイン", cancel: "キャンセル",
       scan_title: "お席のQRコードを読み取る",
       scan_lead: "カウンター・テーブルに置いてあるQRコードを読み取って、チェックインしてください。",
@@ -218,7 +218,7 @@
       policy_version: "Policy version",
       consent_agree: "Agree and continue", not_now: "Not now",
       checkin_title: "Check in — {0}",
-      party_question: "How many people are in your party?",
+      party_question: "How many people are in your party? (optional)",
       check_in: "Check in", cancel: "Cancel",
       scan_title: "Scan the QR at your seat",
       scan_lead: "Scan the QR code on your counter seat or table to check in.",
@@ -857,7 +857,7 @@
     state.partySize = 0;
     buildPartyGrid();
     $("ciTitle").textContent = t("checkin_title", seatLabel(state.table));
-    $("checkinGo").disabled = true;
+    $("checkinGo").disabled = false; // party size is optional
     $("checkinErr").hidden = true;
     $("checkinFriend").hidden = !state.store.line_friend_url || (state.me && state.me.guest.is_friend === true);
     $("checkinSheet").hidden = false;
@@ -870,7 +870,7 @@
     try {
       const res = await api("/checkin", {
         table: state.table,
-        party_size: state.partySize,
+        party_size: state.partySize || null,
         raw: DEV_USER ? { dev: true } : { os: liff.getOS(), inClient: liff.isInClient(), liffId: LIFF_ID },
       });
       $("checkinSheet").hidden = true;
