@@ -34,7 +34,7 @@
   const $ = (id) => document.getElementById(id);
   const state = {
     store: null, menu: [], picks: [], booking: null, reservations: null,
-    slug: "", table: "", me: null, partySize: 0, pin: "",
+    slug: "", table: "", me: null, pin: "",
   };
 
   // ─── language ─────────────────────────────────────────────────────────────
@@ -831,22 +831,6 @@
 
   // ─── table check-in ───────────────────────────────────────────────────────
 
-  function buildPartyGrid() {
-    const grid = $("partyGrid");
-    grid.innerHTML = "";
-    for (let n = 1; n <= 8; n++) {
-      grid.append(el("button", {
-        text: n === 8 ? "8+" : String(n),
-        onclick: (e) => {
-          state.partySize = n;
-          grid.querySelectorAll("button").forEach((b) => b.classList.remove("on"));
-          e.currentTarget.classList.add("on");
-          $("checkinGo").disabled = false;
-        },
-      }));
-    }
-  }
-
   async function startCheckin() {
     try {
       const me = await memberSession();
@@ -854,10 +838,8 @@
     } catch (err) {
       return toast(t("could_not_checkin", errText(err)));
     }
-    state.partySize = 0;
-    buildPartyGrid();
     $("ciTitle").textContent = t("checkin_title", seatLabel(state.table));
-    $("checkinGo").disabled = false; // party size is optional
+    $("checkinGo").disabled = false;
     $("checkinErr").hidden = true;
     $("checkinFriend").hidden = !state.store.line_friend_url || (state.me && state.me.guest.is_friend === true);
     $("checkinSheet").hidden = false;
@@ -870,7 +852,7 @@
     try {
       const res = await api("/checkin", {
         table: state.table,
-        party_size: state.partySize || null,
+        party_size: null,
         raw: DEV_USER ? { dev: true } : { os: liff.getOS(), inClient: liff.isInClient(), liffId: LIFF_ID },
       });
       $("checkinSheet").hidden = true;
