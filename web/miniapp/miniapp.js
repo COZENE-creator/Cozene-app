@@ -93,6 +93,9 @@
       benefits: "特典", privacy: "プライバシー",
       add_friend: "LINE友だち追加",
       friend_lead: "友だち追加すると、予約の確定や特典のお知らせがLINEで届きます。",
+      friend_title: "{store}を友だち追加",
+      friend_ask: "お友だち登録をしてその日のオススメメニューやお得な情報を受け取りましょう",
+      friend_thanks: "友だち追加ありがとうございます！",
       no_benefits: "現在ご利用いただける特典はありません。",
       b_available: "ご利用いただけます。スタッフにお見せください。",
       b_locked: "初回ご来店時にお席のQRコードを読み取ると利用できます。",
@@ -197,6 +200,9 @@
       benefits: "Benefits", privacy: "Privacy",
       add_friend: "Add us on LINE",
       friend_lead: "Add us as a friend to get booking confirmations and reward news on LINE.",
+      friend_title: "Add {store} on LINE",
+      friend_ask: "Add us as a friend to get the day's recommended dishes and special offers.",
+      friend_thanks: "Thanks for adding us!",
       no_benefits: "No benefits right now.",
       b_available: "Ready — show it to staff now.",
       b_locked: "Scan the QR at your seat on your first visit to unlock.",
@@ -506,14 +512,58 @@
 
   // ─── add friend ───────────────────────────────────────────────────────────
 
-  /** Open the Official Account's add-friend page (inside LINE when possible). */
-  function addFriend() {
+  const inLine = () => !DEV_USER && window.liff && liff.isInClient();
+
+  /** True/false from LINE when it can tell; null when it can't (e.g. no default OA linked). */
+  async function lineFriendFlag() {
+    if (!inLine() || typeof liff.getFriendship !== "function") return null;
+    try {
+      return (await liff.getFriendship()).friendFlag === true;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /**
+   * Add the Official Account as a friend: LINE's in-app prompt when available
+   * (needs the channel's Default LINE Official Account), else the lin.ee page.
+   */
+  async function addFriend() {
+    if (inLine() && typeof liff.requestFriendship === "function") {
+      try {
+        await liff.requestFriendship();
+        if (await lineFriendFlag()) {
+          if (state.me && state.me.guest) state.me.guest.is_friend = true;
+          toast(t("friend_thanks"));
+          if (currentTab() === "member" && state.me) renderMember(state.me);
+        }
+        return;
+      } catch (e) { /* fall back to the add-friend page */ }
+    }
     const url = state.store && state.store.line_friend_url;
     if (!url) return;
-    if (!DEV_USER && window.liff && liff.isInClient()) liff.openWindow({ url, external: false });
+    if (inLine()) liff.openWindow({ url, external: false });
     else window.open(url, "_blank", "noopener");
   }
   document.querySelectorAll(".js-friend").forEach((b) => b.addEventListener("click", addFriend));
+
+  /** After a guest's first check-in of the day: ask once, unless they're already a friend. */
+  async function askFriend() {
+    if (!state.store.line_friend_url && !(inLine() && typeof liff.requestFriendship === "function")) return;
+    if (state.me && state.me.guest && state.me.guest.is_friend === true) return;
+    const flag = await lineFriendFlag();
+    if (flag === true) {
+      if (state.me && state.me.guest) state.me.guest.is_friend = true;
+      return;
+    }
+    $("friendSheet").hidden = false;
+  }
+
+  $("friendGo").addEventListener("click", () => {
+    $("friendSheet").hidden = true;
+    addFriend();
+  });
+  $("friendLater").addEventListener("click", () => ($("friendSheet").hidden = true));
 
   // ─── consent ──────────────────────────────────────────────────────────────
 
@@ -841,7 +891,6 @@
     $("ciTitle").textContent = t("checkin_title", seatLabel(state.table));
     $("checkinGo").disabled = false;
     $("checkinErr").hidden = true;
-    $("checkinFriend").hidden = !state.store.line_friend_url || (state.me && state.me.guest.is_friend === true);
     $("checkinSheet").hidden = false;
   }
 
@@ -864,8 +913,14 @@
 
       state.me = Object.assign({}, state.me, { member: res.member, benefits: res.benefits });
       const welcome = res.benefits.find((b) => b.status === "available");
-      if (welcome) openPass(welcome);
-      else toast(t(res.is_new ? "checked_in" : "checkin_updated"));
+      if (welcome) {
+        // Ask after the free-glass pass is closed, not over it while staff enter the PIN.
+        askFriendAfterPass = res.is_new;
+        openPass(welcome);
+      } else {
+        toast(t(res.is_new ? "checked_in" : "checkin_updated"));
+        if (res.is_new) askFriend();
+      }
       if (currentTab() === "member") renderMember(state.me);
       if (currentTab() === "home") openCheckinTab();
     } catch (err) {
@@ -958,6 +1013,7 @@
 
   let clockTimer;
   let passBenefit = null;
+  let askFriendAfterPass = false;
 
   function openPass(b) {
     passBenefit = b;
@@ -978,6 +1034,10 @@
     $("pass").hidden = true;
     clearInterval(clockTimer);
     if (currentTab() === "member" && state.me) renderMember(state.me);
+    if (askFriendAfterPass) {
+      askFriendAfterPass = false;
+      askFriend();
+    }
   }
 
   function renderPin() {
