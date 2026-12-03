@@ -52,7 +52,9 @@
       reserve_date: "日付", reserve_time: "時間", reserve_party: "人数", reserve_name: "お名前",
       reserve_phone: "電話番号", reserve_note: "ご要望",
       reserve_send: "予約をリクエスト",
-      reserve_fine: "リクエストの時点では予約は確定していません。確定のお知らせを受け取るには、LINE公式アカウントを友だち追加してください。",
+      reserve_fine: "リクエストの時点では予約は確定していません。お店からのお返事は、この「予約」画面でもご確認いただけます。",
+      reserve_friend_lead: "ご予約の確定やお店からのご連絡はLINEでお届けします。リクエストの前に友だち追加をお願いします。",
+      friend_ask_reserve: "予約の確定はLINEでお知らせします。友だち追加をしていないと、お店からのご連絡がLINEに届きません。",
       reserve_closed: "現在ミニアプリでの予約は受け付けておりません。お電話でお問い合わせください。",
       reserve_gate: "ご予約にはデータ利用への同意が必要です。",
       reserve_sent: "予約リクエストを送信しました。確定のご連絡をお待ちください。",
@@ -159,7 +161,9 @@
       reserve_date: "Date", reserve_time: "Time", reserve_party: "Party size", reserve_name: "Name",
       reserve_phone: "Phone", reserve_note: "Requests",
       reserve_send: "Request a table",
-      reserve_fine: "A request isn't a confirmed booking yet. Add the official LINE account as a friend to receive the confirmation.",
+      reserve_fine: "A request isn't a confirmed booking yet. You can also see the restaurant's reply here on the Reserve tab.",
+      reserve_friend_lead: "We send booking confirmations and replies on LINE. Please add us as a friend before sending your request.",
+      friend_ask_reserve: "We'll confirm your booking on LINE. If you don't add us as a friend, our reply can't reach you on LINE.",
       reserve_closed: "Online reservations are closed right now. Please call the restaurant.",
       reserve_gate: "Agree to the data-use terms to make a reservation.",
       reserve_sent: "Request sent. We'll confirm on LINE.",
@@ -536,6 +540,7 @@
           if (state.me && state.me.guest) state.me.guest.is_friend = true;
           toast(t("friend_thanks"));
           if (currentTab() === "member" && state.me) renderMember(state.me);
+          syncReserveFriend();
         }
         return;
       } catch (e) { /* fall back to the add-friend page */ }
@@ -547,15 +552,25 @@
   }
   document.querySelectorAll(".js-friend").forEach((b) => b.addEventListener("click", addFriend));
 
-  /** After a guest's first check-in of the day: ask once, unless they're already a friend. */
-  async function askFriend() {
-    if (!state.store.line_friend_url && !(inLine() && typeof liff.requestFriendship === "function")) return;
-    if (state.me && state.me.guest && state.me.guest.is_friend === true) return;
-    const flag = await lineFriendFlag();
-    if (flag === true) {
-      if (state.me && state.me.guest) state.me.guest.is_friend = true;
-      return;
-    }
+  const canAddFriend = () =>
+    !!(state.store && state.store.line_friend_url) || (inLine() && typeof liff.requestFriendship === "function");
+  const isFriend = () => !!(state.me && state.me.guest && state.me.guest.is_friend === true);
+
+  /** Ask LINE directly; the server's flag can lag behind (e.g. after the lin.ee page). */
+  async function refreshFriendFlag() {
+    if (isFriend()) return true;
+    if ((await lineFriendFlag()) === true && state.me && state.me.guest) state.me.guest.is_friend = true;
+    return isFriend();
+  }
+
+  function syncReserveFriend() {
+    $("reserveFriend").hidden = isFriend() || !canAddFriend();
+  }
+
+  /** The add-friend sheet, unless they're already a friend. `kind`: "checkin" or "reserve". */
+  async function askFriend(kind) {
+    if (!canAddFriend() || (await refreshFriendFlag())) return;
+    $("friendAsk").textContent = t(kind === "reserve" ? "friend_ask_reserve" : "friend_ask");
     $("friendSheet").hidden = false;
   }
 
@@ -815,6 +830,8 @@
       $("reserveClosed").hidden = open;
       if (open) buildReserveForm(false);
       renderReservations();
+      await refreshFriendFlag();
+      syncReserveFriend();
     } catch (err) {
       $("reserveState").textContent = t("could_not_load", errText(err));
     }
@@ -872,6 +889,7 @@
       renderReservations();
       toast(t("reserve_sent"));
       window.scrollTo({ top: 0, behavior: "smooth" });
+      askFriend("reserve");
     } catch (err) {
       showErr(errText(err));
     } finally {
@@ -919,7 +937,7 @@
         openPass(welcome);
       } else {
         toast(t(res.is_new ? "checked_in" : "checkin_updated"));
-        if (res.is_new) askFriend();
+        if (res.is_new) askFriend("checkin");
       }
       if (currentTab() === "member") renderMember(state.me);
       if (currentTab() === "home") openCheckinTab();
@@ -1036,7 +1054,7 @@
     if (currentTab() === "member" && state.me) renderMember(state.me);
     if (askFriendAfterPass) {
       askFriendAfterPass = false;
-      askFriend();
+      askFriend("checkin");
     }
   }
 
