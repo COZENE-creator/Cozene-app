@@ -56,6 +56,10 @@
           <div id="myReservations"></div>
           <form id="reserveForm" class="form" novalidate>
             <p class="form-lead" data-i18n="reserve_lead"></p>
+            <div id="reserveFriend" class="reserve-friend" hidden>
+              <p data-i18n="reserve_friend_lead"></p>
+              <button class="btn-friend js-friend" type="button" data-i18n="add_friend">LINE友だち追加</button>
+            </div>
             <div class="f"><span data-i18n="reserve_date">日付</span>
               <input id="rDate" type="hidden" />
               <div id="rCal" class="rcal"></div>
@@ -177,7 +181,7 @@
   <div id="friendSheet" class="sheet" hidden>
     <div class="sheet-panel">
       <h2 data-i18n="friend_title"></h2>
-      <p class="sheet-lead" data-i18n="friend_ask"></p>
+      <p id="friendAsk" class="sheet-lead" data-i18n="friend_ask"></p>
       <button id="friendGo" class="btn-friend" type="button" data-i18n="add_friend">LINE友だち追加</button>
       <button id="friendLater" class="btn-text" type="button" data-i18n="not_now">今はしない</button>
     </div>
