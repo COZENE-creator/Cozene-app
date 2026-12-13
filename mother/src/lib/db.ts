@@ -4,10 +4,11 @@ import path from "path";
 
 // Minimal Queryable surface shared by node-postgres and PGlite.
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
+type Db = Queryable & { transaction: <T>(fn: (tx: Queryable) => Promise<T>) => Promise<T> };
 
 declare global {
   // eslint-disable-next-line no-var
-  var __cozeneDb: Promise<Queryable> | undefined;
+  var __cozeneDb: Promise<Db> | undefined;
 }
 
 /**
@@ -21,7 +22,7 @@ function usePglite(): boolean {
   return !url || url.startsWith("pglite");
 }
 
-async function makePglite(): Promise<Queryable> {
+async function makePglite(): Promise<Db> {
   const { PGlite } = await import("@electric-sql/pglite");
   const dir = process.env.PGLITE_DIR || path.join(process.cwd(), ".pglite-data");
   // A crash can leave an empty lock file behind, and PGlite then refuses to start
@@ -50,19 +51,38 @@ async function makePglite(): Promise<Queryable> {
   const seed = fs.readFileSync(path.join(root, "seed.sql"), "utf8");
   await db.exec(seed);
 
-  return { query: (text, params) => db.query(text, (params as unknown[]) ?? []) };
+  return {
+    query: (text, params) => db.query(text, (params as unknown[]) ?? []),
+    transaction: (fn) => db.transaction((tx) => fn({ query: (text, params) => tx.query(text, (params as unknown[]) ?? []) })),
+  };
 }
 
-function makePgPool(): Queryable {
+function makePgPool(): Db {
   const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: process.env.PGSSL === "require" ? { rejectUnauthorized: false } : undefined,
     max: 5,
   });
-  return { query: (text, params) => pool.query(text, (params as never[]) ?? []) };
+  return {
+    query: (text, params) => pool.query(text, (params as never[]) ?? []),
+    async transaction(fn) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const out = await fn({ query: (text, params) => client.query(text, (params as never[]) ?? []) });
+        await client.query("COMMIT");
+        return out;
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+  };
 }
 
-function getDb(): Promise<Queryable> {
+function getDb(): Promise<Db> {
   if (!global.__cozeneDb) {
     global.__cozeneDb = usePglite() ? makePglite() : Promise.resolve(makePgPool());
     // Don't keep a failed start cached forever; the next request retries.
@@ -90,6 +110,17 @@ export async function queryOne<T extends QueryResultRow = QueryResultRow>(
 ): Promise<T | null> {
   const rows = await query<T>(text, params);
   return rows[0] ?? null;
+}
+
+/** Run `fn` in one transaction: every query commits together or none do. */
+export async function transaction<T>(
+  fn: (q: <R extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]) => Promise<R[]>) => Promise<T>
+): Promise<T> {
+  const db = await getDb();
+  return db.transaction((tx) =>
+    fn(async <R extends QueryResultRow = QueryResultRow>(text: string, params: unknown[] = []) =>
+      (await tx.query(text, params)).rows as R[])
+  );
 }
 
 /** Resolve a store slug (e.g. "store_001") to its uuid, or null if unknown. */

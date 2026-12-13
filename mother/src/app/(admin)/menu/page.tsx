@@ -3,6 +3,7 @@ import { adminStoreId } from "@/lib/store-admin";
 import { translateConfigured } from "@/lib/translate";
 import { getTr } from "@/lib/lang-server";
 import MenuEditor from "./MenuEditor";
+import MenuImport from "./MenuImport";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,7 @@ export default async function MenuPage() {
             "Shown in the Mini App's Menu tab, no login needed. Hidden items stay here but guests don't see them. Write in Japanese and add English in each item."
           )}</p>
         </div>
+        <MenuImport menu={menu} canTranslate={translateConfigured()} />
       </div>
       <MenuEditor menu={menu} canTranslate={translateConfigured()} />
     </>
