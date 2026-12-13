@@ -103,6 +103,12 @@
       b_locked: "初回ご来店時にお席のQRコードを読み取ると利用できます。",
       b_redeemed: "{0} にご利用済み",
       b_expired: "この特典は初回ご来店時のみ有効でした。",
+      b_needs_friend: "LINEで友だち追加するとご利用いただけます。",
+      get_reward: "受け取る",
+      gate_title: "友だち追加で「{0}」",
+      gate_lead: "{store}をLINEで友だち追加すると、初回特典をお受け取りいただけます。追加するとパスが表示されますので、スタッフにお見せください。",
+      gate_done: "友だち追加しました",
+      gate_not_yet: "まだ友だち追加が確認できません。上のボタンから追加して、もう一度お試しください。",
       show: "表示",
       partner_title: "提携店舗との共有",
       partner_body: "他のCozene提携レストランでもお客様を認識し、特典をお届けできるようになります。",
@@ -143,6 +149,7 @@
       err_pin_locked: "PINの誤入力が続いたため、15分後にもう一度お試しください。",
       err_pin_not_set: "スタッフPINが未設定です。スタッフにお知らせください。",
       err_already_used: "この特典はすでにご利用済みです。",
+      err_friend_required: "友だち追加が確認できませんでした。LINEで友だち追加してから、もう一度お試しください。",
       err_not_available: "この特典は今回のご来店ではご利用いただけません。",
       err_consent_required: "データ利用への同意が必要です。",
       setup_needed: "設定が必要です: config.js に MINIAPP_LIFF_ID を設定してください。",
@@ -212,6 +219,12 @@
       b_locked: "Scan the QR at your seat on your first visit to unlock.",
       b_redeemed: "Used on {0}.",
       b_expired: "This welcome gift was for your first visit.",
+      b_needs_friend: "Add us as a LINE friend to use it.",
+      get_reward: "Get it",
+      gate_title: "Add us on LINE: {0}",
+      gate_lead: "Add {store} as a LINE friend to receive your first-visit gift. The pass appears right after — show it to staff.",
+      gate_done: "I've added you",
+      gate_not_yet: "We can't see the friend add yet. Tap the button above to add us, then try again.",
       show: "Show",
       partner_title: "Share with partner stores",
       partner_body: "Let other Cozene partner restaurants recognise you and send offers.",
@@ -252,6 +265,7 @@
       err_pin_locked: "Too many wrong PINs. Try again in 15 minutes.",
       err_pin_not_set: "The staff PIN isn't set yet. Please tell the staff.",
       err_already_used: "This gift has already been used.",
+      err_friend_required: "We couldn't confirm the friend add. Add us on LINE, then try again.",
       err_not_available: "This gift isn't available for this visit.",
       err_consent_required: "Please agree to the data-use terms first.",
       setup_needed: "Setup needed: set MINIAPP_LIFF_ID in config.js",
@@ -570,15 +584,92 @@
   /** The add-friend sheet, unless they're already a friend. `kind`: "checkin" or "reserve". */
   async function askFriend(kind) {
     if (!canAddFriend() || (await refreshFriendFlag())) return;
+    gateReward = null;
+    $("friendTitle").textContent = t("friend_title");
     $("friendAsk").textContent = t(kind === "reserve" ? "friend_ask_reserve" : "friend_ask");
+    $("friendDone").hidden = true;
+    $("friendGateErr").hidden = true;
     $("friendSheet").hidden = false;
   }
 
-  $("friendGo").addEventListener("click", () => {
+  // ─── friend-only reward: the pass appears once the guest adds us ──────────
+
+  /** The reward waiting behind the add-friend sheet. */
+  let gateReward = null;
+
+  /**
+   * True only when we know the guest is NOT a friend. If neither LINE nor the
+   * server can tell (e.g. no channel token), don't keep the reward from them.
+   */
+  async function knownNotFriend() {
+    if (isFriend()) return false;
+    const flag = await lineFriendFlag();
+    if (flag === true) {
+      if (state.me && state.me.guest) state.me.guest.is_friend = true;
+      return false;
+    }
+    return flag === false || (state.me && state.me.guest && state.me.guest.is_friend === false);
+  }
+
+  /** Show the reward's pass, or first the add-friend sheet when the reward needs it. */
+  async function showReward(b) {
+    if (b.requires_friend && canAddFriend() && (await knownNotFriend())) {
+      gateReward = b;
+      $("friendTitle").textContent = t("gate_title", loc(b, "title"));
+      $("friendAsk").textContent = t("gate_lead");
+      $("friendDone").hidden = false;
+      $("friendGateErr").hidden = true;
+      $("friendSheet").hidden = false;
+      return;
+    }
+    openPass(b);
+  }
+
+  /** After the guest added us (or says so): check with LINE / the server, then open the pass. */
+  async function recheckReward(showNotYet) {
+    if (!gateReward) return;
+    let ok = (await lineFriendFlag()) === true;
+    if (!ok) {
+      try {
+        const me = await api("/me");
+        state.me = Object.assign({}, state.me, me);
+        ok = me.guest && me.guest.is_friend === true;
+      } catch (e) { /* keep the sheet open */ }
+    }
+    if (!ok) {
+      if (showNotYet) {
+        $("friendGateErr").textContent = t("gate_not_yet");
+        $("friendGateErr").hidden = false;
+      }
+      return;
+    }
+    if (state.me && state.me.guest) state.me.guest.is_friend = true;
+    const b = gateReward;
+    gateReward = null;
     $("friendSheet").hidden = true;
-    addFriend();
+    syncReserveFriend();
+    toast(t("friend_thanks"));
+    openPass(b);
+  }
+
+  $("friendGo").addEventListener("click", async () => {
+    if (!gateReward) {
+      $("friendSheet").hidden = true;
+      return addFriend();
+    }
+    await addFriend();
+    recheckReward(false);
   });
-  $("friendLater").addEventListener("click", () => ($("friendSheet").hidden = true));
+  $("friendDone").addEventListener("click", () => recheckReward(true));
+  $("friendLater").addEventListener("click", () => {
+    $("friendSheet").hidden = true;
+    if (gateReward && currentTab() === "member" && state.me) renderMember(state.me);
+    gateReward = null;
+  });
+  // Back from the add-friend page (lin.ee): check again.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && gateReward && !$("friendSheet").hidden) recheckReward(false);
+  });
 
   // ─── consent ──────────────────────────────────────────────────────────────
 
@@ -674,13 +765,17 @@
       return;
     }
     benefits.forEach((b) => {
+      const needsFriend = b.status === "available" && b.requires_friend && canAddFriend() &&
+        !!(state.me && state.me.guest && state.me.guest.is_friend === false);
       const sub = b.status === "redeemed"
         ? t("b_redeemed", b.redeemed_at ? date(b.redeemed_at) : "")
-        : t("b_" + b.status);
+        : needsFriend ? t("b_needs_friend") : t("b_" + b.status);
       list.append(el("div", { class: "benefit" + (b.status === "available" ? "" : " dim") }, [
         el("span", { class: "b-icon", text: b.status === "redeemed" ? "✓" : "🍷" }),
         el("div", { class: "b-text" }, [el("div", { class: "b-title", text: loc(b, "title") }), el("div", { class: "b-sub", text: sub })]),
-        b.status === "available" ? el("button", { text: t("show"), onclick: () => openPass(b) }) : null,
+        b.status === "available"
+          ? el("button", { text: needsFriend ? t("get_reward") : t("show"), onclick: () => showReward(b) })
+          : null,
       ]));
     });
   }
@@ -930,11 +1025,12 @@
       state.table = "";
 
       state.me = Object.assign({}, state.me, { member: res.member, benefits: res.benefits });
+      if (state.me.guest && res.is_friend != null) state.me.guest.is_friend = res.is_friend;
       const welcome = res.benefits.find((b) => b.status === "available");
       if (welcome) {
         // Ask after the free-glass pass is closed, not over it while staff enter the PIN.
         askFriendAfterPass = res.is_new;
-        openPass(welcome);
+        showReward(welcome);
       } else {
         toast(t(res.is_new ? "checked_in" : "checkin_updated"));
         if (res.is_new) askFriend("checkin");

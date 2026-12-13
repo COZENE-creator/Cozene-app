@@ -180,9 +180,11 @@
   <!-- After check-in: ask to add the Official Account as a friend -->
   <div id="friendSheet" class="sheet" hidden>
     <div class="sheet-panel">
-      <h2 data-i18n="friend_title"></h2>
+      <h2 id="friendTitle" data-i18n="friend_title"></h2>
       <p id="friendAsk" class="sheet-lead" data-i18n="friend_ask"></p>
       <button id="friendGo" class="btn-friend" type="button" data-i18n="add_friend">LINE友だち追加</button>
+      <p id="friendGateErr" class="err" hidden></p>
+      <button id="friendDone" class="btn-text" type="button" data-i18n="gate_done" hidden>友だち追加しました</button>
       <button id="friendLater" class="btn-text" type="button" data-i18n="not_now">今はしない</button>
     </div>
   </div>

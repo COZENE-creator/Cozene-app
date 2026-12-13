@@ -14,7 +14,10 @@ export async function POST(req: Request) {
   if (unauth) return unauth;
   const tr = getTr();
 
-  let body: { title?: string; description?: string; en_title?: string; en_description?: string; is_active?: boolean };
+  let body: {
+    title?: string; description?: string; en_title?: string; en_description?: string;
+    is_active?: boolean; requires_friend?: boolean;
+  };
   try {
     body = await readJsonBody(req);
   } catch {
@@ -36,6 +39,7 @@ export async function POST(req: Request) {
     description,
     translations: Object.keys(en).length ? { en } : {},
     is_active: body.is_active !== false,
+    requires_friend: body.requires_friend !== false,
   });
   return ok();
 }

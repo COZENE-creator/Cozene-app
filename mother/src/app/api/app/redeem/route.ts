@@ -1,5 +1,6 @@
 import { corsOptions, json, bad, authGuest, consentedMember, type GuestBody } from "@/lib/guest-api";
-import { redeemBenefit, getStaffPinHash } from "@/lib/miniapp";
+import { redeemBenefit, getStaffPinHash, getBenefits } from "@/lib/miniapp";
+import { syncFriendship } from "@/lib/guests";
 import { verifyPin, pinLocked, notePinFailure, clearPinFailures } from "@/lib/pin";
 
 export const runtime = "nodejs";
@@ -36,6 +37,13 @@ export async function POST(req: Request) {
 
   const member = await consentedMember(ctx);
   if ("error" in member) return member.error;
+
+  // Friend-only reward: ask LINE now (the guest may have just added us).
+  // If LINE can't be asked (no channel token), don't hold the guest's glass hostage.
+  const benefit = (await getBenefits(ctx.storeId, ctx.guestId, member.userId)).find((b) => b.key === benefitKey);
+  if (benefit?.requires_friend && (await syncFriendship(member.userId, ctx.lineUserId)) === false) {
+    return bad("friend_required", 409);
+  }
 
   const result = await redeemBenefit({
     storeId: ctx.storeId,

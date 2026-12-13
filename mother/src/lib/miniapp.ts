@@ -195,6 +195,8 @@ export type BenefitState = {
   redeemed_at: string | null;
   /** The first visit the benefit belongs to (set when available). */
   visit_id: string | null;
+  /** Given only to guests who have added the Official Account as a LINE friend. */
+  requires_friend: boolean;
 };
 
 export async function getBenefits(storeId: string, guestId: string, userId: string): Promise<BenefitState[]> {
@@ -205,8 +207,9 @@ export async function getBenefits(storeId: string, guestId: string, userId: stri
     description: string | null;
     translations: Translations;
     redeemed_at: string | null;
+    requires_friend: boolean;
   }>(
-    `SELECT b.id, b.key, b.title, b.description, b.translations, r.redeemed_at
+    `SELECT b.id, b.key, b.title, b.description, b.translations, r.redeemed_at, b.requires_friend
        FROM benefits b
        LEFT JOIN benefit_redemptions r ON r.benefit_id = b.id AND r.guest_id = $2
       WHERE b.store_id = $1 AND b.is_active AND b.rule = 'first_visit'
@@ -236,6 +239,7 @@ export async function getBenefits(storeId: string, guestId: string, userId: stri
       status,
       redeemed_at: b.redeemed_at,
       visit_id: status === "available" ? first!.visit_id : null,
+      requires_friend: b.requires_friend,
     };
   });
 }

@@ -10,7 +10,9 @@ export default function ReservationHistory({ events, tr, lang }: { events: Reser
   return (
     <ol className="resv-history">
       {events.map((e) => {
-        const label = RESERVATION_EVENT[e.action];
+        const label = e.actor === "staff" && e.action === "cancelled"
+          ? { ja: "スタッフがキャンセル", en: "Cancelled by staff" }
+          : RESERVATION_EVENT[e.action];
         return (
           <li key={e.id} className={e.actor}>
             <div className="rh-head">

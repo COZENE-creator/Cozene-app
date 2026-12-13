@@ -5,6 +5,8 @@ import { adminStoreId } from "@/lib/store-admin";
 import {
   replyToReservation, normalizeSettings, saveReservationSettings, setAvailability, sendStaffTest,
   replyErrorText, type StaffReply,
+  createManualReservation, updateManualReservation, cancelManualReservation, manualErrorText,
+  RESERVATION_SOURCES, type ManualInput, type ManualSource,
 } from "@/lib/reservations";
 
 export const runtime = "nodejs";
@@ -46,6 +48,31 @@ export async function POST(req: Request) {
     const result = await replyToReservation(storeId, id, reply, currentAdmin());
     if (!result.ok) return fail(replyErrorText(result.error, tr), 409);
     return ok({ notified: result.notified, notify_error: result.error });
+  }
+
+  if (body.action === "manual_create" || body.action === "manual_update") {
+    const source = RESERVATION_SOURCES.includes(body.source as never) && body.source !== "miniapp" ? (body.source as ManualSource) : "phone";
+    const input: ManualInput = {
+      date: str(body.date) ?? "",
+      time: str(body.time) ?? "",
+      partySize: Number(body.party_size),
+      name: str(body.name) ?? "",
+      phone: str(body.phone),
+      note: str(body.note),
+      source,
+    };
+    const result = body.action === "manual_create"
+      ? await createManualReservation(storeId, input, currentAdmin())
+      : await updateManualReservation(storeId, str(body.id) ?? "", input, currentAdmin());
+    if (!result.ok) return fail(manualErrorText(result.error, tr));
+    return ok();
+  }
+
+  if (body.action === "manual_cancel") {
+    if (!(await cancelManualReservation(storeId, str(body.id) ?? "", currentAdmin()))) {
+      return fail(manualErrorText("not_found", tr), 409);
+    }
+    return ok();
   }
 
   if (body.action === "availability") {

@@ -46,11 +46,12 @@ export async function POST(req: Request) {
     dayStart: businessDayStart(now.day),
     raw: body.raw,
   });
-  const [summary, benefits] = await Promise.all([
+  const [summary, benefits, isFriend] = await Promise.all([
     getMemberSummary(ctx.storeId, member.userId),
     getBenefits(ctx.storeId, ctx.guestId, member.userId),
     syncFriendship(member.userId, ctx.lineUserId),
   ]);
 
-  return json(200, { ok: true, visit, is_new: isNew, member: summary, benefits });
+  // is_friend: null when LINE can't be asked (no channel token).
+  return json(200, { ok: true, visit, is_new: isNew, member: summary, benefits, is_friend: isFriend });
 }

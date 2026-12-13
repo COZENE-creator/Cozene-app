@@ -3,7 +3,8 @@ import { query } from "@/lib/db";
 import { adminStoreId } from "@/lib/store-admin";
 import { listReservations, getReservationSettings, getCalendar, timeSlots, formatReservationTime } from "@/lib/reservations";
 import { getBusinessHours } from "@/lib/business-hours";
-import { RESERVATION_STATUS } from "@/lib/reservation-labels";
+import { RESERVATION_STATUS, RESERVATION_SOURCE } from "@/lib/reservation-labels";
+import ManualReservation from "./ManualReservation";
 import { getTr, getLang } from "@/lib/lang-server";
 import ReservationActions from "./ReservationActions";
 import ReservationSettingsForm, { type StaffCandidate } from "./ReservationSettingsForm";
@@ -13,6 +14,8 @@ import ReservationHistory from "../../ReservationHistory";
 export const dynamic = "force-dynamic";
 
 const japanDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date(iso));
+const japanTime = (iso: string) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 
 export default async function ReservationsPage({ searchParams }: { searchParams: { when?: string } }) {
   const tr = getTr();
@@ -51,9 +54,12 @@ export default async function ReservationsPage({ searchParams }: { searchParams:
         <div className="titles">
           <h1>{tr("予約", "Reservations")}</h1>
           <p className="sub">{tr(
-            "ミニアプリの「予約」タブから届いたリクエストです。確定・別の日時の提案・お断りをすると、お客様にLINEでお知らせが届きます（公式アカウントの友だちの場合）。やり取りはすべて履歴に残り、顧客ページにも表示されます。",
-            "Requests from the Mini App's Reservation tab. When you confirm, suggest another time or decline, the guest gets a LINE message (if they are a friend of the official account). Every step is kept in the history and shown on the customer's page."
+            "ミニアプリの「予約」タブからのリクエストと、電話・Instagramなどで受けた予約をまとめて管理します。ミニアプリのリクエストに確定・別の日時の提案・お断りをすると、お客様にLINEでお知らせが届きます（公式アカウントの友だちの場合）。電話などの予約は「予約を追加」から登録してください。",
+            "All bookings in one place: requests from the Mini App's Reservation tab, and bookings taken by phone, Instagram and so on. When you confirm, suggest another time or decline a Mini App request, the guest gets a LINE message (if they are a friend of the official account). Add phone and DM bookings with \"Add reservation\"."
           )}</p>
+        </div>
+        <div className="actions">
+          <ManualReservation times={times} />
         </div>
       </div>
 
@@ -86,6 +92,8 @@ export default async function ReservationsPage({ searchParams }: { searchParams:
             {rows.map((r) => {
               const st = RESERVATION_STATUS[r.status];
               const open = r.status === "requested" || r.status === "proposed" || r.status === "confirmed";
+              const manual = r.source !== "miniapp";
+              const src = RESERVATION_SOURCE[r.source];
               return (
                 <tr key={r.id} style={r.status === "cancelled" || r.status === "declined" ? { opacity: 0.6 } : undefined}>
                   <td className="cell-strong" style={{ whiteSpace: "nowrap", verticalAlign: "top" }}>{formatReservationTime(r.reserved_for, lang)}</td>
@@ -94,15 +102,26 @@ export default async function ReservationsPage({ searchParams }: { searchParams:
                     <div className="cell-strong">
                       {r.user_id ? <a href={`/customers/${r.user_id}`}>{r.name}</a> : r.name}
                     </div>
-                    {r.phone && <div className="muted"><a href={`tel:${r.phone.replace(/[^\d+]/g, "")}`}>{r.phone}</a></div>}
-                    <div className="muted">
-                      {r.display_name && r.display_name !== r.name ? `LINE: ${r.display_name} · ` : ""}
-                      {r.lang === "en" ? tr("英語でのご案内", "Replies in English") : tr("日本語でのご案内", "Replies in Japanese")}
-                    </div>
-                    {r.is_friend === false && <div style={{ fontSize: 12, color: "var(--danger)" }}>{tr("友だちではないためLINEが届きません", "Not a friend: LINE messages won't arrive")}</div>}
+                    {r.phone && (
+                      <div className="muted">
+                        {/^[\d+\-() ]+$/.test(r.phone) ? <a href={`tel:${r.phone.replace(/[^\d+]/g, "")}`}>{r.phone}</a> : r.phone}
+                      </div>
+                    )}
+                    {manual ? (
+                      r.note && <div className="muted" style={{ whiteSpace: "pre-line" }}>{r.note}</div>
+                    ) : (
+                      <>
+                        <div className="muted">
+                          {r.display_name && r.display_name !== r.name ? `LINE: ${r.display_name} · ` : ""}
+                          {r.lang === "en" ? tr("英語でのご案内", "Replies in English") : tr("日本語でのご案内", "Replies in Japanese")}
+                        </div>
+                        {r.is_friend === false && <div style={{ fontSize: 12, color: "var(--danger)" }}>{tr("友だちではないためLINEが届きません", "Not a friend: LINE messages won't arrive")}</div>}
+                      </>
+                    )}
                   </td>
                   <td style={{ minWidth: 260, verticalAlign: "top" }}>
                     <span className={`badge ${st?.badge ?? "neutral"}`}>{st ? tr(st.ja, st.en) : r.status}</span>
+                    {" "}<span className="badge plain neutral">{src ? tr(src.ja, src.en) : r.source}</span>
                     {r.status === "proposed" && r.proposed_for && (
                       <span className="muted"> {formatReservationTime(r.proposed_for, lang)}</span>
                     )}
@@ -112,7 +131,22 @@ export default async function ReservationsPage({ searchParams }: { searchParams:
                     </details>
                   </td>
                   <td className="num" style={{ whiteSpace: "nowrap", verticalAlign: "top" }}>
-                    {when === "upcoming" && open && (
+                    {when === "upcoming" && open && manual && (
+                      <ManualReservation
+                        times={times}
+                        existing={{
+                          id: r.id,
+                          date: japanDay(r.reserved_for),
+                          time: japanTime(r.reserved_for),
+                          party_size: String(r.party_size),
+                          name: r.name,
+                          phone: r.phone ?? "",
+                          note: r.note ?? "",
+                          source: r.source,
+                        }}
+                      />
+                    )}
+                    {when === "upcoming" && open && !manual && (
                       <ReservationActions id={r.id} status={r.status as "requested" | "proposed" | "confirmed"} times={times} requestedDay={japanDay(r.reserved_for)} />
                     )}
                   </td>

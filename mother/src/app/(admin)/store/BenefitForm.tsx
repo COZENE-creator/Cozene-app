@@ -17,6 +17,7 @@ export default function BenefitForm({ benefit }: { benefit: FirstVisitBenefit | 
     en_title: en.title ?? "",
     en_description: en.description ?? "",
     is_active: benefit ? benefit.is_active : false,
+    requires_friend: benefit ? benefit.requires_friend : true,
   });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -44,6 +45,16 @@ export default function BenefitForm({ benefit }: { benefit: FirstVisitBenefit | 
       <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 14 }}>
         <input type="checkbox" checked={b.is_active} onChange={(e) => setB({ ...b, is_active: e.target.checked })} style={{ width: "auto" }} />
         {tr("初回来店特典を表示する", "Offer a first-visit reward")}
+      </label>
+      <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 14 }}>
+        <input type="checkbox" checked={b.requires_friend} onChange={(e) => setB({ ...b, requires_friend: e.target.checked })} style={{ width: "auto", marginTop: 4 }} />
+        <span>
+          {tr("LINEで友だち追加したお客様だけに特典を出す", "Only for guests who add us as a LINE friend")}
+          <span className="muted" style={{ display: "block", fontSize: 13 }}>{tr(
+            "チェックイン後、「友だち追加で特典を受け取る」画面が表示されます。友だち追加すると特典のパスが出ます。",
+            "After check-in, guests see \"Add us as a friend to get your reward\". The pass appears once they add."
+          )}</span>
+        </span>
       </label>
       <div className="field">
         <label htmlFor="bTitle">{tr("特典の名前", "Reward name")}</label>

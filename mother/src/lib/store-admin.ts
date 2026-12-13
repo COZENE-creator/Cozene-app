@@ -161,12 +161,14 @@ export type FirstVisitBenefit = {
   description: string | null;
   translations: Translations;
   is_active: boolean;
+  /** Only for guests who add the Official Account as a LINE friend. */
+  requires_friend: boolean;
 };
 
 /** The first-visit reward guests see on the member card (seeded as the free glass). */
 export function getFirstVisitBenefit(storeId: string): Promise<FirstVisitBenefit | null> {
   return queryOne<FirstVisitBenefit>(
-    `SELECT title, description, translations, is_active FROM benefits
+    `SELECT title, description, translations, is_active, requires_friend FROM benefits
       WHERE store_id = $1 AND rule = 'first_visit'
       ORDER BY created_at LIMIT 1`,
     [storeId]
@@ -175,17 +177,17 @@ export function getFirstVisitBenefit(storeId: string): Promise<FirstVisitBenefit
 
 /** Rewrite or switch off the first-visit reward. Creates it if the store has none. */
 export async function saveFirstVisitBenefit(storeId: string, b: FirstVisitBenefit): Promise<void> {
-  const params = [storeId, b.title, b.description, JSON.stringify(b.translations), b.is_active];
+  const params = [storeId, b.title, b.description, JSON.stringify(b.translations), b.is_active, b.requires_friend];
   const updated = await query<{ id: string }>(
-    `UPDATE benefits SET title = $2, description = $3, translations = $4::jsonb, is_active = $5
+    `UPDATE benefits SET title = $2, description = $3, translations = $4::jsonb, is_active = $5, requires_friend = $6
       WHERE id = (SELECT id FROM benefits WHERE store_id = $1 AND rule = 'first_visit' ORDER BY created_at LIMIT 1)
       RETURNING id`,
     params
   );
   if (updated.length) return;
   await query(
-    `INSERT INTO benefits (store_id, key, title, description, translations, is_active, rule)
-       VALUES ($1, 'first_visit', $2, $3, $4::jsonb, $5, 'first_visit')
+    `INSERT INTO benefits (store_id, key, title, description, translations, is_active, requires_friend, rule)
+       VALUES ($1, 'first_visit', $2, $3, $4::jsonb, $5, $6, 'first_visit')
      ON CONFLICT (store_id, key) DO NOTHING`,
     params
   );

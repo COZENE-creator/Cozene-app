@@ -331,7 +331,12 @@ async function addEvent(e: {
 // ─── guest side ────────────────────────────────────────────────────────────
 
 type Status = "requested" | "proposed" | "confirmed" | "declined" | "cancelled";
-type EventAction = "requested" | "confirmed" | "proposed" | "declined" | "cancelled" | "accepted";
+type EventAction = "requested" | "confirmed" | "proposed" | "declined" | "cancelled" | "accepted" | "created" | "updated";
+
+/** Where a reservation came from: the Mini App, or entered by staff. */
+export const RESERVATION_SOURCES = ["miniapp", "phone", "instagram", "walk_in", "other"] as const;
+export type ReservationSource = (typeof RESERVATION_SOURCES)[number];
+export type ManualSource = Exclude<ReservationSource, "miniapp">;
 
 export type GuestReservation = {
   id: string;
@@ -465,6 +470,7 @@ export type ReservationEvent = {
 };
 
 export type AdminReservation = GuestReservation & {
+  source: ReservationSource;
   phone: string | null;
   note: string | null;
   lang: string;
@@ -477,7 +483,7 @@ export type AdminReservation = GuestReservation & {
   events: ReservationEvent[];
 };
 
-const ADMIN_COLUMNS = `r.id, r.reserved_for, r.proposed_for, r.party_size, r.name, r.status, r.staff_message, r.phone,
+const ADMIN_COLUMNS = `r.id, r.reserved_for, r.proposed_for, r.party_size, r.name, r.status, r.staff_message, r.source, r.phone,
   r.note, r.lang, r.user_id, u.display_name, u.is_friend, r.notified, r.notify_error, r.created_at`;
 
 async function withEvents(rows: Omit<AdminReservation, "events">[]): Promise<AdminReservation[]> {
@@ -600,6 +606,105 @@ export async function replyToReservation(storeId: string, id: string, reply: Sta
     notified: out.notified, notifyError: out.error,
   });
   return { ok: true, notified: out.notified, error: out.error };
+}
+
+// ─── reservations taken by staff (phone, Instagram DM, …) ──────────────────
+
+export type ManualInput = {
+  date: string;
+  time: string;
+  partySize: number;
+  name: string;
+  phone: string | null;
+  note: string | null;
+  source: ManualSource;
+};
+
+export type ManualError = "invalid_date" | "invalid_time" | "invalid_party" | "name_required" | "not_found";
+
+/**
+ * Check a staff-entered booking. Staff may book any time (not only the Mini App
+ * slots) and any day, including days marked full, but not in the past.
+ */
+function checkManual(i: ManualInput): { reservedFor: string } | { error: ManualError } {
+  if (!YMD.test(i.date) || i.date < japanDate(0)) return { error: "invalid_date" };
+  if (!HHMM.test(i.time)) return { error: "invalid_time" };
+  const at = new Date(`${i.date}T${i.time}:00+09:00`);
+  if (Number.isNaN(at.getTime())) return { error: "invalid_time" };
+  if (!Number.isInteger(i.partySize) || i.partySize < 1 || i.partySize > 30) return { error: "invalid_party" };
+  if (!i.name.trim()) return { error: "name_required" };
+  return { reservedFor: at.toISOString() };
+}
+
+/** A booking taken by phone or DM: saved as confirmed, no LINE message. */
+export async function createManualReservation(
+  storeId: string,
+  i: ManualInput,
+  staffName: string | null
+): Promise<{ ok: true; id: string } | { ok: false; error: ManualError }> {
+  const c = checkManual(i);
+  if ("error" in c) return { ok: false, error: c.error };
+  const note = clip(i.note, 500);
+  const row = await queryOne<{ id: string }>(
+    `INSERT INTO reservations (store_id, guest_id, user_id, reserved_for, party_size, name, phone, note, lang,
+                               status, decided_at, source)
+       VALUES ($1, NULL, NULL, $2, $3, $4, $5, $6, 'ja', 'confirmed', now(), $7)
+     RETURNING id`,
+    [storeId, c.reservedFor, i.partySize, i.name.trim().slice(0, 60), clip(i.phone, 30), note, i.source]
+  );
+  await addEvent({ reservationId: row!.id, storeId, actor: "staff", staffName, action: "created", message: note });
+  return { ok: true, id: row!.id };
+}
+
+/** Change a staff-entered booking (Mini App requests are answered with the reply buttons instead). */
+export async function updateManualReservation(
+  storeId: string,
+  id: string,
+  i: ManualInput,
+  staffName: string | null
+): Promise<{ ok: true } | { ok: false; error: ManualError }> {
+  if (!UUID.test(id)) return { ok: false, error: "not_found" };
+  const c = checkManual(i);
+  if ("error" in c) return { ok: false, error: c.error };
+  const note = clip(i.note, 500);
+  const row = await queryOne<{ id: string }>(
+    `UPDATE reservations
+        SET reserved_for = $3, party_size = $4, name = $5, phone = $6, note = $7, source = $8, updated_at = now()
+      WHERE id = $1 AND store_id = $2 AND source <> 'miniapp' AND status = 'confirmed'
+      RETURNING id`,
+    [id, storeId, c.reservedFor, i.partySize, i.name.trim().slice(0, 60), clip(i.phone, 30), note, i.source]
+  );
+  if (!row) return { ok: false, error: "not_found" };
+  const when = formatReservationTime(c.reservedFor, "ja");
+  await addEvent({
+    reservationId: id, storeId, actor: "staff", staffName, action: "updated",
+    message: [`${when} · ${i.partySize}名 · ${i.name.trim()}`, note].filter(Boolean).join("\n"),
+  });
+  return { ok: true };
+}
+
+/** Cancel a staff-entered booking (e.g. the guest called to cancel). */
+export async function cancelManualReservation(storeId: string, id: string, staffName: string | null): Promise<boolean> {
+  if (!UUID.test(id)) return false;
+  const row = await queryOne<{ id: string }>(
+    `UPDATE reservations SET status = 'cancelled', updated_at = now()
+      WHERE id = $1 AND store_id = $2 AND source <> 'miniapp' AND status = 'confirmed'
+      RETURNING id`,
+    [id, storeId]
+  );
+  if (!row) return false;
+  await addEvent({ reservationId: id, storeId, actor: "staff", staffName, action: "cancelled" });
+  return true;
+}
+
+export function manualErrorText(error: ManualError, tr: Tr): string {
+  switch (error) {
+    case "invalid_date": return tr("日付を選んでください（今日以降）", "Pick a date (today or later)");
+    case "invalid_time": return tr("時間を入力してください（例：19:00）", "Enter a time, e.g. 19:00");
+    case "invalid_party": return tr("人数は1〜30名で入力してください", "Party size must be 1–30");
+    case "name_required": return tr("お名前を入力してください", "Enter the guest's name");
+    default: return tr("この予約は変更できません（キャンセル済みなど）", "This reservation can't be changed (e.g. it was cancelled)");
+  }
 }
 
 /** Bilingual message for a failed staff reply. */
