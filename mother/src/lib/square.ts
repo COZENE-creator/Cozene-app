@@ -8,7 +8,7 @@ const SQUARE_VERSION = "2024-06-04";
 function apiBase(): string {
   // SQUARE_API_BASE: tests point this at a local fake Square.
   if (process.env.SQUARE_API_BASE) return process.env.SQUARE_API_BASE;
-  return process.env.SQUARE_ENVIRONMENT === "production"
+  return squareEnvironment() === "production"
     ? "https://connect.squareup.com"
     : "https://connect.squareupsandbox.com";
 }
@@ -138,7 +138,9 @@ export function squareConfigured(): boolean {
 }
 
 export function squareEnvironment(): "production" | "sandbox" {
-  return process.env.SQUARE_ENVIRONMENT === "production" ? "production" : "sandbox";
+  // Tolerate "Production", quotes, or a Windows line ending in the env file.
+  const v = (process.env.SQUARE_ENVIRONMENT ?? "").replace(/["'\s]/g, "").toLowerCase();
+  return v === "production" ? "production" : "sandbox";
 }
 
 /** Like squarePost/squareGet, but throws Square's own error text (shown to staff). */
