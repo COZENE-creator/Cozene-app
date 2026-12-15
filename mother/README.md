@@ -150,6 +150,21 @@ Restore steps are in the script header.
   `payment.created`, `payment.updated`; Notification URL = `<host>/api/webhooks/square`
   (must equal `SQUARE_WEBHOOK_URL`).
 
+## Square bills ↔ LINE guests (Mother → 会計)
+
+Register bills carry no LINE id, so Mother links each completed bill to the guests who
+checked in (migration `0011_square_matching.sql`, logic in `src/lib/square-match.ts`):
+
+- **Seat**: the Square ticket name names the seat (`C3`, `Table 2`, `テーブル2`, `C3-4`) and a
+  guest checked in there in the 5 h before → linked (a table's party shares the bill).
+- **Time**: no seat on the ticket and only one party checked in → linked.
+- Otherwise **要確認**: staff tick the guests on the 会計 page, or mark 該当なし.
+
+Setup: production `SQUARE_ACCESS_TOKEN` (read access to orders, payments, merchant/locations),
+`SQUARE_ENVIRONMENT=production`, the webhook above; then Mother → 会計 → choose the Square
+location → import past bills from a start date (re-importing never duplicates). Ask staff to
+name each ticket after the seat. Customer spend splits a shared bill equally across its guests.
+
 ## Verification (per milestone)
 
 - **M1** – `POST /api/checkin` with a `text/plain` JSON body → one new `visits` row +

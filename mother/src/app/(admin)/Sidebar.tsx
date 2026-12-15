@@ -3,11 +3,12 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { IconUsers, IconMegaphone, IconSend, IconTag, IconStar, IconStore, IconMenu, IconQr, IconSparkle, IconCalendar } from "../icons";
+import { IconUsers, IconMegaphone, IconSend, IconTag, IconStar, IconStore, IconMenu, IconQr, IconSparkle, IconCalendar, IconCoin } from "../icons";
 import { LangSwitch, useTr } from "../LangProvider";
 
 const NAV = [
   { href: "/customers", ja: "顧客", en: "Customers", Icon: IconUsers },
+  { href: "/sales", ja: "会計", en: "Bills", Icon: IconCoin },
   { href: "/push", ja: "配信履歴", en: "Campaigns", Icon: IconMegaphone },
   { href: "/push/new", ja: "メッセージ作成", en: "Compose", Icon: IconSend },
   { href: "/specials", ja: "今週のおすすめ", en: "Weekly special", Icon: IconStar },

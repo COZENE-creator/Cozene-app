@@ -6,6 +6,8 @@ import crypto from "crypto";
 const SQUARE_VERSION = "2024-06-04";
 
 function apiBase(): string {
+  // SQUARE_API_BASE: tests point this at a local fake Square.
+  if (process.env.SQUARE_API_BASE) return process.env.SQUARE_API_BASE;
   return process.env.SQUARE_ENVIRONMENT === "production"
     ? "https://connect.squareup.com"
     : "https://connect.squareupsandbox.com";
@@ -66,6 +68,7 @@ export type SquareMoney = { amount?: number; currency?: string };
 export type SquareLineItem = {
   uid?: string;
   name?: string;
+  variation_name?: string;
   quantity?: string;
   base_price_money?: SquareMoney;
   total_money?: SquareMoney;
@@ -75,6 +78,8 @@ export type SquareOrder = {
   id: string;
   location_id?: string;
   reference_id?: string;
+  /** Name staff gave the ticket at the register ("C3", "Table 2"): how bills find their seat. */
+  ticket_name?: string;
   state?: string;
   total_money?: SquareMoney;
   created_at?: string;
@@ -123,4 +128,69 @@ export function createOrder(input: {
       })),
     },
   }).then((r) => r?.order ?? null);
+}
+
+// ─── Reading the store's sales (admin) ─────────────────────────────────────
+
+/** True when the server has a Square access token. */
+export function squareConfigured(): boolean {
+  return Boolean(process.env.SQUARE_ACCESS_TOKEN);
+}
+
+export function squareEnvironment(): "production" | "sandbox" {
+  return process.env.SQUARE_ENVIRONMENT === "production" ? "production" : "sandbox";
+}
+
+/** Like squarePost/squareGet, but throws Square's own error text (shown to staff). */
+async function squareCall<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${apiBase()}${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token()}`,
+      "Square-Version": SQUARE_VERSION,
+      "Content-Type": "application/json",
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => null)) as
+    | (T & { errors?: { code?: string; detail?: string }[] })
+    | null;
+  if (!res.ok || !data) {
+    const e = data?.errors?.[0];
+    throw new Error(`Square ${res.status}: ${e?.detail ?? e?.code ?? "request failed"}`);
+  }
+  return data;
+}
+
+export type SquareLocation = { id: string; name?: string; status?: string };
+
+export async function listLocations(): Promise<SquareLocation[]> {
+  const r = await squareCall<{ locations?: SquareLocation[] }>("GET", "/v2/locations");
+  return r.locations ?? [];
+}
+
+/**
+ * One page of completed bills closed in [startAt, endAt), oldest first.
+ * Pass the returned cursor back for the next page (null = done).
+ */
+export async function searchCompletedOrders(input: {
+  locationId: string;
+  startAt: string;
+  endAt: string;
+  cursor?: string | null;
+  limit?: number;
+}): Promise<{ orders: SquareOrder[]; cursor: string | null }> {
+  const r = await squareCall<{ orders?: SquareOrder[]; cursor?: string }>("POST", "/v2/orders/search", {
+    location_ids: [input.locationId],
+    cursor: input.cursor ?? undefined,
+    limit: input.limit ?? 100,
+    query: {
+      filter: {
+        state_filter: { states: ["COMPLETED"] },
+        date_time_filter: { closed_at: { start_at: input.startAt, end_at: input.endAt } },
+      },
+      sort: { sort_field: "CLOSED_AT", sort_order: "ASC" },
+    },
+  });
+  return { orders: r.orders ?? [], cursor: r.cursor ?? null };
 }

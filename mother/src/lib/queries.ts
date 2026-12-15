@@ -30,10 +30,15 @@ export function listCustomers(): Promise<CustomerRow[]> {
            FROM visits WHERE user_id IS NOT NULL GROUP BY user_id
        ) v ON v.user_id = u.id
        LEFT JOIN (
-         SELECT user_id, count(*)::int AS order_count,
-                COALESCE(sum(total_amount), 0)::bigint AS total_spend,
-                max(currency) AS currency, max(ordered_at) AS last_order
-           FROM orders WHERE user_id IS NOT NULL GROUP BY user_id
+         -- A bill shared by a table counts once per guest, with an equal share of the spend.
+         SELECT og.user_id, count(*)::int AS order_count,
+                COALESCE(sum(o.total_amount::numeric / n.guests), 0)::bigint AS total_spend,
+                max(o.currency) AS currency, max(COALESCE(o.closed_at, o.ordered_at)) AS last_order
+           FROM order_guests og
+           JOIN orders o ON o.id = og.order_id
+           JOIN (SELECT order_id, count(*) AS guests FROM order_guests GROUP BY order_id) n ON n.order_id = og.order_id
+          WHERE o.state IS DISTINCT FROM 'CANCELED'
+          GROUP BY og.user_id
        ) o ON o.user_id = u.id
        LEFT JOIN (
          SELECT ut.user_id, array_agg(tg.label ORDER BY tg.label) AS tags
@@ -75,8 +80,19 @@ export function getCustomerTimeline(id: string): Promise<TimelineEvent[]> {
             table_no, party_size
        FROM visits WHERE user_id = $1
      UNION ALL
-     SELECT 'order', COALESCE(ordered_at, created_at), COALESCE(state, source), total_amount, NULL, NULL
-       FROM orders WHERE user_id = $1
+     SELECT 'order', COALESCE(o.closed_at, o.ordered_at, o.created_at),
+            COALESCE(
+              (SELECT string_agg(i.name || CASE WHEN i.quantity > 1 THEN ' ×' || (i.quantity::float8)::text ELSE '' END, '、' ORDER BY i.name)
+                 FROM order_items i WHERE i.order_id = o.id),
+              o.state, o.source),
+            o.total_amount, v.table_no,
+            -- A shared bill shows how many guests were on it.
+            CASE WHEN n.guests > 1 THEN n.guests::int END
+       FROM order_guests og
+       JOIN orders o ON o.id = og.order_id
+       JOIN (SELECT order_id, count(*) AS guests FROM order_guests GROUP BY order_id) n ON n.order_id = og.order_id
+       LEFT JOIN visits v ON v.visit_id = og.visit_id
+      WHERE og.user_id = $1
      UNION ALL
      SELECT 'payment', COALESCE(paid_at, created_at), COALESCE(status, ''), amount, NULL, NULL
        FROM payments WHERE user_id = $1

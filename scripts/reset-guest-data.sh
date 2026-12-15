@@ -36,6 +36,7 @@ GUEST_TABLES=(
   push_campaigns
   user_tags
   payments
+  order_guests
   order_items
   orders
   visits

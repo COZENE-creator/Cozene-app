@@ -6,6 +6,8 @@ import {
 import { resolveStoreForSquare } from "@/lib/stores";
 import { recordWebhookEvent, markProcessed } from "@/lib/webhooks";
 import { upsertSquareOrder, upsertSquarePayment } from "@/lib/orders";
+import { matchOrder } from "@/lib/square-match";
+import { queryOne } from "@/lib/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -77,13 +79,27 @@ export async function POST(req: Request) {
         obj.order?.id ?? obj.order_created?.order_id ?? obj.order_updated?.order_id ?? event.data?.id;
       if (orderId) {
         const order = await retrieveOrder(orderId);
-        if (order) await upsertSquareOrder(storeId, order);
+        // Completed register bills are linked to the guests checked in (seat + time).
+        if (order) await matchOrder(await upsertSquareOrder(storeId, order));
       }
     } else if (kind === "payment") {
       const paymentId = obj.payment?.id ?? event.data?.id;
       if (paymentId) {
         const payment = await retrievePayment(paymentId);
-        if (payment) await upsertSquarePayment(storeId, payment);
+        if (payment) {
+          // The bill may not have reached us yet (order webhooks off or late): fetch it first.
+          if (payment.order_id) {
+            const known = await queryOne<{ state: string | null }>(
+              `SELECT state FROM orders WHERE store_id = $1 AND square_order_id = $2`,
+              [storeId, payment.order_id]
+            );
+            if (known?.state !== "COMPLETED") {
+              const order = await retrieveOrder(payment.order_id);
+              if (order) await matchOrder(await upsertSquareOrder(storeId, order));
+            }
+          }
+          await upsertSquarePayment(storeId, payment);
+        }
       }
     }
     await markProcessed(evt.id);
