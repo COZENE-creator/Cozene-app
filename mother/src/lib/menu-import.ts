@@ -226,6 +226,14 @@ export async function applyImport(
     // Categories: keep existing ones (same label), create the rest, in CSV order.
     const removing = new Set(removeCats.map((c) => c.id));
     const usedKeys = new Set(cats.filter((c) => !removing.has(c.id)).map((c) => c.key));
+    // Categories being replaced are deleted only at the end (their items move first), so
+    // free their keys now: a new "デセール / Desserts" may reuse the old "desserts" key.
+    if (removeCats.length) {
+      await q(
+        `UPDATE menu_categories SET key = '__old_' || id::text WHERE store_id = $1 AND id = ANY($2::uuid[])`,
+        [storeId, removeCats.map((c) => c.id)]
+      );
+    }
     const catId = new Map<string, string>();
     const newCategoryIds: string[] = [];
     let n = 1;
