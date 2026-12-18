@@ -1,4 +1,5 @@
 import { query, queryOne } from "./db";
+import { refreshAutoTagsFor } from "./auto-tags";
 
 export type CustomerRow = {
   id: string;
@@ -111,17 +112,34 @@ export async function getUserTagIds(userId: string): Promise<string[]> {
   return rows.map((r) => r.tag_id);
 }
 
-export type TagRow = { id: string; key: string; label: string; description: string | null; usage: number };
+export type TagRow = {
+  id: string; key: string; label: string; description: string | null;
+  /** Automatic rule (auto-tag-rules.ts), null = set by hand only. */
+  rule: unknown;
+  usage: number;
+  /** Of `usage`, how many were given by the rule. */
+  auto_usage: number;
+};
 
 export function listTags(): Promise<TagRow[]> {
   return query<TagRow>(
-    `SELECT t.id, t.key, t.label, t.description,
-            COALESCE(c.usage, 0)::int AS usage
+    `SELECT t.id, t.key, t.label, t.description, t.rule,
+            COALESCE(c.usage, 0)::int AS usage, COALESCE(c.auto_usage, 0)::int AS auto_usage
        FROM tags t
-       LEFT JOIN (SELECT tag_id, count(*) AS usage FROM user_tags GROUP BY tag_id) c
+       LEFT JOIN (SELECT tag_id, count(*) AS usage, count(*) FILTER (WHERE source = 'rule') AS auto_usage
+                    FROM user_tags GROUP BY tag_id) c
          ON c.tag_id = t.id
-      ORDER BY t.label`
+      ORDER BY t.sort_order, t.label`
   );
+}
+
+/** Tag ids a user has from automatic rules (shown locked on the customer page). */
+export async function getUserRuleTagIds(userId: string): Promise<string[]> {
+  const rows = await query<{ tag_id: string }>(
+    `SELECT tag_id FROM user_tags WHERE user_id = $1 AND source = 'rule'`,
+    [userId]
+  );
+  return rows.map((r) => r.tag_id);
 }
 
 export type AudienceType = "all" | "tag" | "segment" | "rating";
@@ -138,10 +156,13 @@ const NOT_DECLINED = `COALESCE((
      ORDER BY c.decided_at DESC LIMIT 1), true)`;
 
 /** Resolve the audience (friend users) for a campaign spec. Returns pushable users. */
-export function resolveAudience(
+export async function resolveAudience(
   audienceType: AudienceType,
   spec: AudienceSpec
 ): Promise<{ id: string; line_user_id: string; store_id: string }[]> {
+  // Automatic tags ("来店から1週間") change with time: bring them up to date first.
+  if (audienceType === "tag" && spec.tag_ids?.length) await refreshAutoTagsFor(spec.tag_ids);
+
   // Guests who rated a given weekly special a given way — the feedback loop
   // that turns the post-payment screen into targeted follow-up.
   if (audienceType === "rating" && spec.special_id && spec.ratings?.length) {

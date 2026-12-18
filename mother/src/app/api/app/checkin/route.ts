@@ -1,6 +1,7 @@
 import { corsOptions, json, bad, authGuest, consentedMember, type GuestBody } from "@/lib/guest-api";
 import { checkIn, getMemberSummary, getBenefits } from "@/lib/miniapp";
 import { syncFriendship } from "@/lib/guests";
+import { refreshAutoTagsSoon } from "@/lib/auto-tags";
 import { getBusinessHours, businessStatus, businessDayStart } from "@/lib/business-hours";
 
 export const runtime = "nodejs";
@@ -46,6 +47,7 @@ export async function POST(req: Request) {
     dayStart: businessDayStart(now.day),
     raw: body.raw,
   });
+  refreshAutoTagsSoon(ctx.storeId); // visit-based tags (ディナー利用, 来店から1週間…)
   const [summary, benefits, isFriend] = await Promise.all([
     getMemberSummary(ctx.storeId, member.userId),
     getBenefits(ctx.storeId, ctx.guestId, member.userId),

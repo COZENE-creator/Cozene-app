@@ -1,33 +1,31 @@
 import crypto from "crypto";
 
-// Square API client + webhook signature verification.
-// Sandbox vs production is selected by SQUARE_ENVIRONMENT.
+// Square API client + webhook signature verification. Every call takes the
+// credentials to use: the store's active account saved in Mother (会計 page),
+// or the SQUARE_* env vars when none is saved (see square-accounts.ts).
 
 const SQUARE_VERSION = "2024-06-04";
 
-function apiBase(): string {
-  // SQUARE_API_BASE: tests point this at a local fake Square.
-  if (process.env.SQUARE_API_BASE) return process.env.SQUARE_API_BASE;
-  return squareEnvironment() === "production"
-    ? "https://connect.squareup.com"
-    : "https://connect.squareupsandbox.com";
+export type SquareEnvironment = "production" | "sandbox";
+export type SquareCreds = { token: string; environment: SquareEnvironment };
+
+/** "production" when the value says so (tolerates Production, quotes, CRLF). */
+export function normalizeEnvironment(v: string | null | undefined): SquareEnvironment {
+  return (v ?? "").replace(/["'\s]/g, "").toLowerCase() === "production" ? "production" : "sandbox";
 }
 
-function token(): string {
-  const t = process.env.SQUARE_ACCESS_TOKEN;
-  if (!t) throw new Error("SQUARE_ACCESS_TOKEN is not set");
-  return t;
+function apiBase(env: SquareEnvironment): string {
+  // SQUARE_API_BASE: tests point this at a local fake Square.
+  if (process.env.SQUARE_API_BASE) return process.env.SQUARE_API_BASE;
+  return env === "production" ? "https://connect.squareup.com" : "https://connect.squareupsandbox.com";
 }
 
 /**
  * Verify the Square webhook signature.
  * Square signs base64(HMAC-SHA256(signatureKey, notificationUrl + rawBody)).
- * The notification URL must EXACTLY match what's configured in Square
- * (provide it via SQUARE_WEBHOOK_URL).
+ * The notification URL must EXACTLY match what's configured in Square.
  */
-export function verifySquareSignature(rawBody: string, signature: string | null): boolean {
-  const key = process.env.SQUARE_WEBHOOK_SIGNATURE_KEY;
-  const url = process.env.SQUARE_WEBHOOK_URL;
+export function verifySquareSignature(rawBody: string, signature: string | null, key: string | null, url: string): boolean {
   if (!key || !url || !signature) return false;
   const expected = crypto.createHmac("sha256", key).update(url + rawBody).digest("base64");
   try {
@@ -37,26 +35,24 @@ export function verifySquareSignature(rawBody: string, signature: string | null)
   }
 }
 
-async function squareGet<T>(path: string): Promise<T | null> {
-  const res = await fetch(`${apiBase()}${path}`, {
-    headers: {
-      Authorization: `Bearer ${token()}`,
-      "Square-Version": SQUARE_VERSION,
-      "Content-Type": "application/json",
-    },
-  });
+function headers(c: SquareCreds) {
+  return {
+    Authorization: `Bearer ${c.token}`,
+    "Square-Version": SQUARE_VERSION,
+    "Content-Type": "application/json",
+  };
+}
+
+async function squareGet<T>(c: SquareCreds, path: string): Promise<T | null> {
+  const res = await fetch(`${apiBase(c.environment)}${path}`, { headers: headers(c) });
   if (!res.ok) return null;
   return (await res.json()) as T;
 }
 
-async function squarePost<T>(path: string, body: unknown): Promise<T | null> {
-  const res = await fetch(`${apiBase()}${path}`, {
+async function squarePost<T>(c: SquareCreds, path: string, body: unknown): Promise<T | null> {
+  const res = await fetch(`${apiBase(c.environment)}${path}`, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${token()}`,
-      "Square-Version": SQUARE_VERSION,
-      "Content-Type": "application/json",
-    },
+    headers: headers(c),
     body: JSON.stringify(body),
   });
   if (!res.ok) return null;
@@ -95,12 +91,12 @@ export type SquarePayment = {
   created_at?: string;
 };
 
-export function retrieveOrder(orderId: string) {
-  return squareGet<{ order?: SquareOrder }>(`/v2/orders/${orderId}`).then((r) => r?.order ?? null);
+export function retrieveOrder(c: SquareCreds, orderId: string) {
+  return squareGet<{ order?: SquareOrder }>(c, `/v2/orders/${orderId}`).then((r) => r?.order ?? null);
 }
 
-export function retrievePayment(paymentId: string) {
-  return squareGet<{ payment?: SquarePayment }>(`/v2/payments/${paymentId}`).then(
+export function retrievePayment(c: SquareCreds, paymentId: string) {
+  return squareGet<{ payment?: SquarePayment }>(c, `/v2/payments/${paymentId}`).then(
     (r) => r?.payment ?? null
   );
 }
@@ -110,13 +106,13 @@ export function retrievePayment(paymentId: string) {
  * resulting order.* webhook auto-links back to the Cozene customer. Used by the
  * in-app ordering flow (M5).
  */
-export function createOrder(input: {
+export function createOrder(c: SquareCreds, input: {
   locationId: string;
   referenceId: string;
   idempotencyKey: string;
   lineItems: { name: string; quantity: string; amount: number; currency: string }[];
 }) {
-  return squarePost<{ order?: SquareOrder }>(`/v2/orders`, {
+  return squarePost<{ order?: SquareOrder }>(c, `/v2/orders`, {
     idempotency_key: input.idempotencyKey,
     order: {
       location_id: input.locationId,
@@ -132,26 +128,11 @@ export function createOrder(input: {
 
 // ─── Reading the store's sales (admin) ─────────────────────────────────────
 
-/** True when the server has a Square access token. */
-export function squareConfigured(): boolean {
-  return Boolean(process.env.SQUARE_ACCESS_TOKEN);
-}
-
-export function squareEnvironment(): "production" | "sandbox" {
-  // Tolerate "Production", quotes, or a Windows line ending in the env file.
-  const v = (process.env.SQUARE_ENVIRONMENT ?? "").replace(/["'\s]/g, "").toLowerCase();
-  return v === "production" ? "production" : "sandbox";
-}
-
 /** Like squarePost/squareGet, but throws Square's own error text (shown to staff). */
-async function squareCall<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${apiBase()}${path}`, {
+async function squareCall<T>(c: SquareCreds, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${apiBase(c.environment)}${path}`, {
     method,
-    headers: {
-      Authorization: `Bearer ${token()}`,
-      "Square-Version": SQUARE_VERSION,
-      "Content-Type": "application/json",
-    },
+    headers: headers(c),
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = (await res.json().catch(() => null)) as
@@ -166,8 +147,8 @@ async function squareCall<T>(method: "GET" | "POST", path: string, body?: unknow
 
 export type SquareLocation = { id: string; name?: string; status?: string };
 
-export async function listLocations(): Promise<SquareLocation[]> {
-  const r = await squareCall<{ locations?: SquareLocation[] }>("GET", "/v2/locations");
+export async function listLocations(c: SquareCreds): Promise<SquareLocation[]> {
+  const r = await squareCall<{ locations?: SquareLocation[] }>(c, "GET", "/v2/locations");
   return r.locations ?? [];
 }
 
@@ -175,14 +156,14 @@ export async function listLocations(): Promise<SquareLocation[]> {
  * One page of completed bills closed in [startAt, endAt), oldest first.
  * Pass the returned cursor back for the next page (null = done).
  */
-export async function searchCompletedOrders(input: {
+export async function searchCompletedOrders(c: SquareCreds, input: {
   locationId: string;
   startAt: string;
   endAt: string;
   cursor?: string | null;
   limit?: number;
 }): Promise<{ orders: SquareOrder[]; cursor: string | null }> {
-  const r = await squareCall<{ orders?: SquareOrder[]; cursor?: string }>("POST", "/v2/orders/search", {
+  const r = await squareCall<{ orders?: SquareOrder[]; cursor?: string }>(c, "POST", "/v2/orders/search", {
     location_ids: [input.locationId],
     cursor: input.cursor ?? undefined,
     limit: input.limit ?? 100,

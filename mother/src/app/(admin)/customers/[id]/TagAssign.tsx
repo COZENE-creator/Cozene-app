@@ -12,10 +12,13 @@ export default function TagAssign({
   userId,
   allTags,
   assigned,
+  ruleTagIds = [],
 }: {
   userId: string;
   allTags: Tag[];
   assigned: string[];
+  /** Given by an automatic rule: shown, but not toggled here (the rule would put it back). */
+  ruleTagIds?: string[];
 }) {
   const router = useRouter();
   const tr = useTr();
@@ -33,6 +36,13 @@ export default function TagAssign({
   }, [assignedKey]);
 
   async function toggle(tagId: string) {
+    if (ruleTagIds.includes(tagId)) {
+      setError(tr(
+        "このタグは自動ルールで付いています。外すにはタグページでルールを変更してください。",
+        "This tag comes from an automatic rule. Change the rule on the Tags page to remove it."
+      ));
+      return;
+    }
     const isOn = current.has(tagId);
     setBusy(tagId);
     setError(null);
@@ -84,14 +94,17 @@ export default function TagAssign({
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {allTags.map((t) => {
           const on = current.has(t.id);
+          const auto = ruleTagIds.includes(t.id);
           return (
             <button
               key={t.id}
               className={`chip-toggle ${on ? "on" : ""}`}
               disabled={busy === t.id}
               onClick={() => toggle(t.id)}
+              title={auto ? tr("自動ルールで付与", "Given by an automatic rule") : undefined}
             >
               {on ? <IconCheck style={{ width: 14, height: 14 }} /> : "+"} {t.label}
+              {auto && <span style={{ fontSize: 11, opacity: 0.75 }}> · {tr("自動", "auto")}</span>}
             </button>
           );
         })}

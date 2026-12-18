@@ -459,3 +459,8 @@ textarea { min-height: 130px; resize: vertical; line-height: 1.55; }
 .cal-day.closed { background: #f2f3f5; }
 .cal-day.closed .m { color: var(--muted); font-size: 13px; }
 .cal-day.set { border-color: var(--border-strong); }
+
+/* Tags page: table and the new-tag form stack on narrow screens. */
+@media (max-width: 860px) {
+  .tags-grid { grid-template-columns: minmax(0, 1fr) !important; }
+}

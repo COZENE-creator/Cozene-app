@@ -1,12 +1,11 @@
-import {
-  verifySquareSignature,
-  retrieveOrder,
-  retrievePayment,
-} from "@/lib/square";
+import { verifySquareSignature, retrieveOrder, retrievePayment } from "@/lib/square";
+import { webhookAccounts, squareWebhookUrl } from "@/lib/square-accounts";
+import { publicBaseUrl } from "@/lib/http";
 import { resolveStoreForSquare } from "@/lib/stores";
 import { recordWebhookEvent, markProcessed } from "@/lib/webhooks";
 import { upsertSquareOrder, upsertSquarePayment } from "@/lib/orders";
 import { matchOrder } from "@/lib/square-match";
+import { refreshAutoTagsSoon } from "@/lib/auto-tags";
 import { queryOne } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -41,8 +40,11 @@ function json(status: number, obj: unknown) {
  */
 export async function POST(req: Request) {
   const raw = await req.text();
-  const signatureOk = verifySquareSignature(raw, req.headers.get("x-square-hmacsha256-signature"));
-  if (!signatureOk) return json(401, { ok: false, error: "bad signature" });
+  // Which account sent it: the one whose signature key checks out (active accounts, then env).
+  const signature = req.headers.get("x-square-hmacsha256-signature");
+  const url = squareWebhookUrl(publicBaseUrl(req));
+  const account = (await webhookAccounts()).find((a) => verifySquareSignature(raw, signature, a.webhookKey, url));
+  if (!account) return json(401, { ok: false, error: "bad signature" });
 
   let event: SquareEvent;
   try {
@@ -58,7 +60,13 @@ export async function POST(req: Request) {
     obj.order_created?.location_id ??
     obj.order_updated?.location_id;
 
-  const storeId = await resolveStoreForSquare(locationId);
+  const storeId = account.storeId ?? (await resolveStoreForSquare(locationId));
+  // The env-file account only counts for stores with no saved account (Mother → 会計).
+  if (!account.accountId && storeId && (await queryOne(
+    `SELECT 1 FROM square_accounts WHERE store_id = $1 AND is_active`, [storeId]
+  ))) {
+    return json(200, { ok: true, note: "env account not in use for this store" });
+  }
 
   const evt = await recordWebhookEvent({
     source: "square",
@@ -78,14 +86,14 @@ export async function POST(req: Request) {
       const orderId =
         obj.order?.id ?? obj.order_created?.order_id ?? obj.order_updated?.order_id ?? event.data?.id;
       if (orderId) {
-        const order = await retrieveOrder(orderId);
+        const order = await retrieveOrder(account, orderId);
         // Completed register bills are linked to the guests checked in (seat + time).
         if (order) await matchOrder(await upsertSquareOrder(storeId, order));
       }
     } else if (kind === "payment") {
       const paymentId = obj.payment?.id ?? event.data?.id;
       if (paymentId) {
-        const payment = await retrievePayment(paymentId);
+        const payment = await retrievePayment(account, paymentId);
         if (payment) {
           // The bill may not have reached us yet (order webhooks off or late): fetch it first.
           if (payment.order_id) {
@@ -94,7 +102,7 @@ export async function POST(req: Request) {
               [storeId, payment.order_id]
             );
             if (known?.state !== "COMPLETED") {
-              const order = await retrieveOrder(payment.order_id);
+              const order = await retrieveOrder(account, payment.order_id);
               if (order) await matchOrder(await upsertSquareOrder(storeId, order));
             }
           }
@@ -103,6 +111,7 @@ export async function POST(req: Request) {
       }
     }
     await markProcessed(evt.id);
+    refreshAutoTagsSoon(storeId); // order-based tags (赤ワイン好き, 高単価…)
   } catch (err) {
     // Leave processed_at NULL so it can be retried; still 200 so Square doesn't spam retries.
     return json(200, { ok: false, error: String(err) });

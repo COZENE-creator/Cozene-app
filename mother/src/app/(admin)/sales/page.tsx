@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { adminStoreId } from "@/lib/store-admin";
-import { queryOne } from "@/lib/db";
-import { squareConfigured, squareEnvironment, listLocations, type SquareLocation } from "@/lib/square";
+import { headers } from "next/headers";
+import { listLocations, type SquareLocation } from "@/lib/square";
+import { activeSquare, envSquare, listAccounts, squareWebhookUrl } from "@/lib/square-accounts";
 import { listBills, billStats, type BillFilter, type MatchStatus } from "@/lib/square-match";
 import { money, datetime } from "@/lib/format";
 import { seatLabel } from "@/lib/seat-label";
@@ -27,19 +28,21 @@ export default async function SalesPage({ searchParams }: { searchParams: { f?: 
   const storeId = await adminStoreId();
   if (!storeId) return <p>{tr("店舗が設定されていません", "No store configured")}</p>;
 
-  const configured = squareConfigured();
-  const store = await queryOne<{ square_location_id: string | null }>(
-    `SELECT square_location_id FROM stores WHERE id = $1`, [storeId]
-  );
+  const [accounts, active] = await Promise.all([listAccounts(storeId), activeSquare(storeId)]);
+  const env = envSquare();
   let locations: SquareLocation[] = [];
   let squareError: string | null = null;
-  if (configured) {
+  if (active) {
     try {
-      locations = await listLocations();
+      locations = (await listLocations(active)).filter((l) => l.status !== "INACTIVE");
     } catch (e) {
       squareError = e instanceof Error ? e.message : String(e);
     }
   }
+  // The URL to paste into Square → Webhooks.
+  const h = headers();
+  const base = process.env.APP_BASE_URL?.trim()
+    || `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? "app.cozene.jp"}`;
 
   const stats = await billStats(storeId);
   const filter: BillFilter =
@@ -62,12 +65,18 @@ export default async function SalesPage({ searchParams }: { searchParams: { f?: 
       </div>
 
       <SquareSetup
-        configured={configured}
-        environment={squareEnvironment()}
+        accounts={accounts}
+        envFallback={!accounts.length && env ? { environment: env.environment, hasWebhookKey: Boolean(env.webhookKey) } : null}
+        active={active ? {
+          accountId: active.accountId,
+          environment: active.environment,
+          locationId: active.locationId,
+          hasWebhookKey: Boolean(active.webhookKey),
+        } : null}
         locations={locations.map((l) => ({ id: l.id, name: l.name ?? l.id }))}
-        locationId={store?.square_location_id ?? null}
         squareError={squareError}
         oldest={stats.oldest ? datetime(stats.oldest) : null}
+        webhookUrl={squareWebhookUrl(base)}
       />
 
       <div className="stat-grid">

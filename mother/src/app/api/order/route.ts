@@ -2,6 +2,7 @@ import { queryOne, resolveStoreId, query } from "@/lib/db";
 import { ok, fail, readJsonBody } from "@/lib/http";
 import { upsertUserByLineId, upsertIdentity } from "@/lib/identity";
 import { createOrder } from "@/lib/square";
+import { activeSquare } from "@/lib/square-accounts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,17 +59,13 @@ export async function POST(req: Request) {
 
   const total = items.reduce((s, it) => s + it.amount * it.quantity, 0);
 
-  const store = await queryOne<{ square_location_id: string | null }>(
-    "SELECT square_location_id FROM stores WHERE id = $1",
-    [storeId]
-  );
-
-  // If Square is configured for this store, create the order there too.
+  // If Square is connected for this store (Mother → 会計), create the order there too.
+  const square = await activeSquare(storeId);
   let squareOrderId: string | null = null;
-  if (store?.square_location_id && process.env.SQUARE_ACCESS_TOKEN) {
+  if (square?.locationId) {
     try {
-      const squareOrder = await createOrder({
-        locationId: store.square_location_id,
+      const squareOrder = await createOrder(square, {
+        locationId: square.locationId,
         referenceId: userRef,
         idempotencyKey: `${storeId}:${userRef}:${Date.now()}`,
         lineItems: items.map((it) => ({
@@ -91,7 +88,7 @@ export async function POST(req: Request) {
      VALUES ($1, $2, $3, $4, $5, 'OPEN', $6, $7, 'inapp', now(), $8)
      RETURNING id`,
     [
-      storeId, userId, squareOrderId, store?.square_location_id ?? null, userRef,
+      storeId, userId, squareOrderId, square?.locationId ?? null, userRef,
       total, currency, JSON.stringify({ items }),
     ]
   );

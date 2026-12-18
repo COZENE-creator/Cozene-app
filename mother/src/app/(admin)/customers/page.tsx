@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { listCustomers } from "@/lib/queries";
+import { adminStoreId } from "@/lib/store-admin";
+import { refreshAutoTags } from "@/lib/auto-tags";
 import { money, datetime } from "@/lib/format";
 import { IconUsers, IconCheck, IconCoin } from "../../icons";
 import { getTr } from "@/lib/lang-server";
@@ -8,6 +10,8 @@ export const dynamic = "force-dynamic";
 
 export default async function CustomersPage() {
   const tr = getTr();
+  const storeId = await adminStoreId();
+  if (storeId) await refreshAutoTags(storeId); // at most once a minute
   const customers = await listCustomers();
   const friends = customers.filter((c) => c.is_friend).length;
   const totalSpend = customers.reduce((s, c) => s + Number(c.total_spend || 0), 0);

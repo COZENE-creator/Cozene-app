@@ -1,5 +1,5 @@
 import { query, queryOne, transaction } from "./db";
-import { searchCompletedOrders, type SquareOrder } from "./square";
+import { searchCompletedOrders, type SquareOrder, type SquareCreds } from "./square";
 import { upsertSquareOrder } from "./orders";
 
 /**
@@ -218,9 +218,9 @@ export async function rematchRecent(storeId: string, days = 14): Promise<number>
 
 /** Save one page of past bills from Square and match them. Call again with the cursor. */
 export async function importPage(
-  storeId: string, locationId: string, startAt: string, endAt: string, cursor: string | null
+  storeId: string, creds: SquareCreds, locationId: string, startAt: string, endAt: string, cursor: string | null
 ): Promise<{ imported: number; linked: number; cursor: string | null }> {
-  const page = await searchCompletedOrders({ locationId, startAt, endAt, cursor });
+  const page = await searchCompletedOrders(creds, { locationId, startAt, endAt, cursor });
   let linked = 0;
   for (const order of page.orders as SquareOrder[]) {
     const id = await upsertSquareOrder(storeId, order);

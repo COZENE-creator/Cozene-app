@@ -56,7 +56,7 @@ Point the LIFF client at this app: in `../web/config.js` set
 | `PGSSL` | set to `require` for managed Postgres needing TLS |
 | `LINE_CHANNEL_ACCESS_TOKEN` | Messaging API push (server-only) |
 | `LINE_CHANNEL_SECRET` | verify `X-Line-Signature` on the webhook |
-| `SQUARE_ACCESS_TOKEN` | fetch orders/payments, create orders |
+| `SQUARE_ACCESS_TOKEN` | fallback only: Square accounts are normally added in Mother → 会計 |
 | `SQUARE_WEBHOOK_SIGNATURE_KEY` | verify Square webhook signature |
 | `SQUARE_WEBHOOK_URL` | exact public webhook URL (part of the signed payload) |
 | `SQUARE_ENVIRONMENT` | `sandbox` or `production` |
@@ -160,10 +160,32 @@ checked in (migration `0011_square_matching.sql`, logic in `src/lib/square-match
 - **Time**: no seat on the ticket and only one party checked in → linked.
 - Otherwise **要確認**: staff tick the guests on the 会計 page, or mark 該当なし.
 
-Setup: production `SQUARE_ACCESS_TOKEN` (read access to orders, payments, merchant/locations),
-`SQUARE_ENVIRONMENT=production`, the webhook above; then Mother → 会計 → choose the Square
-location → import past bills from a start date (re-importing never duplicates). Ask staff to
-name each ticket after the seat. Customer spend splits a shared bill equally across its guests.
+Setup (no env file needed): Mother → 会計 → **＋ アカウントを追加** → name, Live/Sandbox, the
+access token (checked with Square, stored AES-GCM encrypted in `square_accounts`, never sent to
+the browser) and the webhook signature key. Paste the notification URL shown on the page into
+Square → Webhooks. Several accounts can be saved; **このアカウントを使う** switches the active
+one (imports, webhook, in-app orders). Choose the location → import past bills from a start
+date (re-importing never duplicates). Ask staff to name each ticket after the seat. Customer
+spend splits a shared bill equally across its guests.
+
+The `SQUARE_*` env vars still work as a fallback for a store with no saved account. The
+encryption key is `SETTINGS_SECRET`, else `ADMIN_SESSION_SECRET`; changing it makes saved
+tokens unreadable (the page says so: delete and add them again).
+
+## Automatic tags (Mother → タグ)
+
+A tag can have a rule (migration `0013_auto_tags.sql`, rules in `src/lib/auto-tag-rules.ts`,
+engine in `src/lib/auto-tags.ts`). Customers who match get it (`user_tags.source = 'rule'`) and
+lose it when they stop matching; tags set by hand (`'manual'`) are never touched.
+
+- **Ordered**: bill items whose Mother menu category (e.g. グラスワイン 赤, 肉料理) or name keywords
+  match, minus exclude words (「赤ワイン煮込み」 is a dish), N items or more.
+- **Check-in time** (Japan time, may wrap midnight), **spend per person** (bill ÷ guests on it,
+  averaged), **days since last visit** (e.g. 7–13: removed on the next visit).
+- 「おすすめの自動タグを追加」 adds the COZENE BASE set (wines, meat/fish/salad/dessert, dinner,
+  wine bar, high spend, one week after). Each is editable.
+- Recomputed after each check-in and Square bill, before a push to a tag, and when the tag or
+  customer pages open (at most once a minute). No cron needed.
 
 ## Verification (per milestone)
 

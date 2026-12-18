@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { seatLabel } from "@/lib/seat-label";
 import { notFound } from "next/navigation";
-import { getCustomer, getCustomerTimeline, getUserTagIds, listTags, getCustomerMiniApp } from "@/lib/queries";
+import { getCustomer, getCustomerTimeline, getUserTagIds, getUserRuleTagIds, listTags, getCustomerMiniApp } from "@/lib/queries";
+import { refreshAutoTags } from "@/lib/auto-tags";
 import { money, datetime } from "@/lib/format";
 import TagAssign from "./TagAssign";
 import { getTr, getLang } from "@/lib/lang-server";
@@ -24,10 +25,12 @@ export default async function CustomerDetailPage({ params }: { params: { id: str
   const lang = getLang();
   const customer = await getCustomer(params.id);
   if (!customer) notFound();
-  const [timeline, allTags, assigned, miniapp, reservations] = await Promise.all([
+  await refreshAutoTags(customer.store_id); // at most once a minute
+  const [timeline, allTags, assigned, ruleTagIds, miniapp, reservations] = await Promise.all([
     getCustomerTimeline(params.id),
     listTags(),
     getUserTagIds(params.id),
+    getUserRuleTagIds(params.id),
     getCustomerMiniApp(params.id),
     listCustomerReservations(params.id),
   ]);
@@ -104,6 +107,7 @@ export default async function CustomerDetailPage({ params }: { params: { id: str
           userId={customer.id}
           allTags={allTags.map((t) => ({ id: t.id, label: t.label }))}
           assigned={assigned}
+          ruleTagIds={ruleTagIds}
         />
       </div>
 
